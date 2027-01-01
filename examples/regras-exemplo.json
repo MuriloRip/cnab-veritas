@@ -1,0 +1,6 @@
+{
+  "disabled_groups": ["avisos"],
+  "rules": {
+    "nome_banco_vazio": true
+  }
+}

@@ -1,4 +1,4 @@
-"""CLI v2: validar (um ou vários arquivos) e diff entre duas versões.
+"""CLI v3: validar, diff, explain e anonymize.
 
 Compatível com a v1: ``cnab-veritas arquivo.cnab [--json/--html/--csv]``
 continua funcionando, com os mesmos códigos de saída (0 válido, 1 erro de
@@ -7,11 +7,16 @@ validação/diferença, 2 erro de uso ou entrada).
 from __future__ import annotations
 
 import argparse
+import difflib
+import json
 import sys
 from pathlib import Path
 
 from . import __version__
+from .anonymize import anonymize_bytes
 from .baseline import apply_baseline, load_baseline, render_baseline
+from .catalog import CATALOG, catalog_payload, catalog_text, explain_text
+from .config import RuleConfig, apply_cli_overrides, load_config
 from .core import validate_path
 from .diff import diff_bytes, render_diff_html, render_diff_json, render_diff_text
 from .report import render_csv, render_html, render_json, render_sarif, render_text
@@ -21,7 +26,7 @@ def build_validate_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cnab-veritas",
         description="Valida a estrutura de arquivos CNAB 240 de remessa ou retorno. "
-                    "Use 'cnab-veritas diff antigo novo' para comparar duas versões.",
+                    "Subcomandos: diff, explain CODIGO e anonymize entrada saida.",
     )
     parser.add_argument("files", nargs="+", type=Path,
                         help="arquivo(s) CNAB 240 ou diretório(s) com --pattern")
@@ -39,6 +44,14 @@ def build_validate_parser() -> argparse.ArgumentParser:
                         help="grava baseline com os problemas atuais e sai 0")
     parser.add_argument("--fail-on-stale-baseline", action="store_true",
                         help="sai 1 se a baseline tiver entradas obsoletas")
+    parser.add_argument("--config", type=Path,
+                        help="configuração JSON/TOML de regras ligáveis/desligáveis")
+    parser.add_argument("--disable", action="append", default=[],
+                        metavar="CODIGO_OU_GRUPO",
+                        help="desliga um código ou grupo de regras (repetível)")
+    parser.add_argument("--enable", action="append", default=[],
+                        metavar="CODIGO_OU_GRUPO",
+                        help="religa um código ou grupo desligado na configuração")
     parser.add_argument("--format", choices=("text", "json"), default="text",
                         help="formato impresso no terminal (padrão: text)")
     parser.add_argument("--quiet", action="store_true",
@@ -137,8 +150,20 @@ def run_validate(argv: list[str]) -> int:
         print("Erro de entrada: use --baseline ou --write-baseline, não os dois.",
               file=sys.stderr)
         return 2
+    config = RuleConfig()
+    if args.config is not None:
+        try:
+            config = load_config(args.config)
+        except (OSError, ValueError) as exc:
+            print(f"Erro de entrada: configuração ilegível: {exc}", file=sys.stderr)
+            return 2
     try:
-        results = [validate_path(path) for path in inputs]
+        config = apply_cli_overrides(config, args.disable, args.enable)
+    except ValueError as exc:
+        print(f"Erro de entrada: {exc}", file=sys.stderr)
+        return 2
+    try:
+        results = [validate_path(path, config=config) for path in inputs]
     except OSError as exc:
         print(f"Erro de entrada: não foi possível ler o arquivo: {exc}", file=sys.stderr)
         return 2
@@ -197,10 +222,91 @@ def run_diff(argv: list[str]) -> int:
     return 0 if diff["identical"] else 1
 
 
+def run_explain(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="cnab-veritas explain",
+        description="Explica um código de problema do catálogo.")
+    parser.add_argument("code", nargs="?",
+                        help="código, ex.: somatorio_lote_divergente")
+    parser.add_argument("--list", action="store_true",
+                        help="lista todos os códigos por grupo")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+    if args.list or args.code is None:
+        if args.format == "json":
+            print(json.dumps(catalog_payload(), ensure_ascii=False, indent=2))
+        else:
+            print(catalog_text(), end="")
+        return 0
+    info = CATALOG.get(args.code)
+    if info is None:
+        close = difflib.get_close_matches(args.code, CATALOG, n=3)
+        hint = f" Você quis dizer: {', '.join(close)}?" if close else ""
+        print(f"Erro de entrada: código desconhecido: {args.code}.{hint}",
+              file=sys.stderr)
+        return 2
+    if args.format == "json":
+        payload = next(item for item in catalog_payload()["codes"]  # type: ignore[index]
+                       if item["code"] == args.code)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(explain_text(info), end="")
+    return 0
+
+
+def run_anonymize(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="cnab-veritas anonymize",
+        description="Gera cópia anonimizada para suporte, preservando "
+                    "estrutura, comprimentos e problemas estruturais.")
+    parser.add_argument("input", type=Path, help="arquivo CNAB 240 original")
+    parser.add_argument("output", type=Path, help="arquivo anonimizado")
+    parser.add_argument("--keep-bank", action="store_true",
+                        help="mantém o código real do banco")
+    parser.add_argument("--keep-amounts", action="store_true",
+                        help="mantém valores e totais reais dos somatórios seguros")
+    parser.add_argument("--report", type=Path,
+                        help="grava relatório JSON da anonimização")
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args(argv)
+    if not args.input.is_file():
+        print(f"Erro de entrada: arquivo não encontrado: {args.input}",
+              file=sys.stderr)
+        return 2
+    if not _check_outputs([args.input], [args.output, args.report]):
+        return 2
+    try:
+        result = anonymize_bytes(args.input.read_bytes(),
+                                 keep_bank=args.keep_bank,
+                                 keep_amounts=args.keep_amounts)
+        args.output.write_bytes(result.data)
+        if args.report is not None:
+            args.report.write_text(
+                json.dumps(result.report, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8")
+    except OSError as exc:
+        print(f"Erro de entrada: não foi possível anonimizar: {exc}",
+              file=sys.stderr)
+        return 2
+    if not args.quiet:
+        before = result.report["validation_before"]  # type: ignore[index]
+        after = result.report["validation_after"]  # type: ignore[index]
+        print(f"anonimizado: {args.output} "
+              f"({result.report['records']} registros; "
+              f"erros antes {before['errors']}, depois {after['errors']}; "
+              f"alertas antes {before['warnings']}, depois {after['warnings']})")
+        print("Confira o arquivo antes de enviar para suporte.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "diff":
         return run_diff(args[1:])
+    if args and args[0] == "explain":
+        return run_explain(args[1:])
+    if args and args[0] == "anonymize":
+        return run_anonymize(args[1:])
     return run_validate(args)
 
 

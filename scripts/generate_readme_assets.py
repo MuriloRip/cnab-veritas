@@ -15,6 +15,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
+from cnab_veritas.anonymize import anonymize_bytes  # noqa: E402
+from cnab_veritas.catalog import CATALOG, explain_text  # noqa: E402
 from cnab_veritas.core import validate_path  # noqa: E402
 from cnab_veritas.diff import diff_bytes, render_diff_text  # noqa: E402
 from cnab_veritas.report import render_text  # noqa: E402
@@ -90,12 +92,12 @@ def flow_image(path: Path) -> None:
     width, height = 1180, 300
     image = Image.new("RGB", (width, height), (248, 250, 252))
     draw = ImageDraw.Draw(image)
-    draw.text((28, 24), "CNAB Veritas v2 — fluxo", font=font(SANS_BOLD, 26),
+    draw.text((28, 24), "CNAB Veritas v3 — fluxo", font=font(SANS_BOLD, 26),
               fill=(28, 31, 38))
     boxes = [
         ("Arquivo(s)\nCNAB 240", (219, 234, 254)),
         ("Validação\nestrutural", (220, 252, 231)),
-        ("Baseline\n(CI)", (254, 249, 195)),
+        ("Regras + baseline\n(CI)", (254, 249, 195)),
         ("Relatórios\nJSON · HTML · CSV\nSARIF", (255, 237, 213)),
         ("Decisão\ncódigo de saída\n0 · 1 · 2", (254, 226, 226)),
     ]
@@ -140,6 +142,21 @@ def main() -> None:
                    render_diff_text(diff), assets / "diff.png")
     report_image(assets / "relatorio-html.png")
     flow_image(assets / "fluxo.png")
+    anonymized = anonymize_bytes(
+        (ROOT / "examples" / "retorno-com-erros.cnab").read_bytes())
+    before = anonymized.report["validation_before"]
+    after = anonymized.report["validation_after"]
+    v3_output = (
+        explain_text(CATALOG["somatorio_lote_divergente"])
+        + "\n$ cnab-veritas anonymize retorno.cnab retorno-anonimizado.cnab\n"
+        + f"anonimizado: retorno-anonimizado.cnab ({anonymized.report['records']} "
+          f"registros; erros antes {before['errors']}, depois {after['errors']})\n"
+        + "Confira o arquivo antes de enviar para suporte.\n\n"
+        + render_text(invalid).splitlines()[3] + "\n"
+    )
+    terminal_image("terminal — explain, anonymize e resumo financeiro",
+                   "cnab-veritas explain somatorio_lote_divergente",
+                   v3_output, assets / "v3.png")
     print("assets gerados em", assets)
 
 

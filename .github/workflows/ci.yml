@@ -15,3 +15,9 @@ jobs:
       - run: PYTHONPATH=src python -m cnab_veritas examples/remessa-valida.cnab
       - name: SARIF de demonstração
         run: PYTHONPATH=src python -m cnab_veritas examples/retorno-com-erros.cnab --quiet --sarif demo.sarif || test $? -eq 1
+      - name: Explain, configuração e anonimização
+        run: |
+          PYTHONPATH=src python -m cnab_veritas explain somatorio_lote_divergente
+          PYTHONPATH=src python -m cnab_veritas examples/retorno-com-erros.cnab --quiet --config examples/regras-exemplo.json || test $? -eq 1
+          PYTHONPATH=src python -m cnab_veritas anonymize examples/retorno-com-erros.cnab anonimizado.cnab --report anon.json
+          PYTHONPATH=src python -m cnab_veritas anonimizado.cnab --quiet || test $? -eq 1

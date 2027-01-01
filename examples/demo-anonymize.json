@@ -1,0 +1,36 @@
+{
+  "tool": "cnab-veritas",
+  "records": 6,
+  "keep_bank": false,
+  "keep_amounts": false,
+  "replaced": {
+    "company_fields": 8,
+    "detail_payloads": 2,
+    "amounts": 2
+  },
+  "validation_before": {
+    "valid": false,
+    "errors": 5,
+    "warnings": 0,
+    "issue_codes": {
+      "contagem_lote_divergente": 1,
+      "data_invalida": 1,
+      "sequencia_detalhe": 1,
+      "somatorio_lote_divergente": 1,
+      "tamanho_linha": 1
+    }
+  },
+  "validation_after": {
+    "valid": false,
+    "errors": 5,
+    "warnings": 0,
+    "issue_codes": {
+      "contagem_lote_divergente": 1,
+      "data_invalida": 1,
+      "sequencia_detalhe": 1,
+      "somatorio_lote_divergente": 1,
+      "tamanho_linha": 1
+    }
+  },
+  "note": "Estrutura, comprimentos, classes de caractere, contagens e problemas estruturais são preservados. Confira o arquivo antes de enviar: campo específico de banco pode codificar dado de forma que esta transformação não reconhece."
+}

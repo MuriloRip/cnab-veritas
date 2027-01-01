@@ -11,10 +11,9 @@ segurança.
 
 ![Fluxo: arquivo CNAB 240 passa pela validação, baseline, relatórios e termina em decisão pelo código de saída](docs/assets/fluxo.png)
 
-> **v2.0.0 (proposta):** SARIF para CI, baseline de problemas conhecidos,
-> validação em lote, diff entre versões e validações estruturais adicionais
-> documentadas. A auditoria da v1.0.0 que motivou as correções está em
-> [`AUDIT.md`](AUDIT.md); o histórico, em [`CHANGELOG.md`](CHANGELOG.md).
+> **v3.0.0:** catálogo de códigos com `explain`, anonimização para suporte,
+> regras ligáveis/desligáveis por configuração e resumo financeiro por lote.
+> Histórico completo em [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Uso
 
@@ -27,6 +26,11 @@ cnab-veritas retorno.cnab --sarif relatorio.sarif        # GitHub code scanning 
 cnab-veritas remessas/ --recursive                       # lote: diretório, padrão *.cnab
 cnab-veritas a.cnab b.cnab c.cnab --json lote.json       # lote: vários arquivos
 cnab-veritas diff remessa-ontem.cnab remessa-hoje.cnab   # o que mudou entre versões
+cnab-veritas explain somatorio_lote_divergente           # o que o código significa
+cnab-veritas explain --list                              # catálogo completo
+cnab-veritas anonymize retorno.cnab retorno-anonimizado.cnab
+cnab-veritas retorno.cnab --config regras.json           # regras ligáveis/desligáveis
+cnab-veritas retorno.cnab --disable avisos --enable nome_banco_vazio
 ```
 
 Exemplos incluídos (sintéticos, reproduzíveis com
@@ -49,6 +53,10 @@ Relatório HTML do mesmo exemplo:
 Diff entre as duas versões de exemplo:
 
 ![Terminal rodando cnab-veritas diff e listando registros alterados por intervalo de colunas e problemas novos](docs/assets/diff.png)
+
+Explain, anonimização e resumo financeiro do exemplo com erros:
+
+![Terminal mostrando explain de somatorio_lote_divergente, anonimização preservando cinco erros e resumo financeiro do lote](docs/assets/v3.png)
 
 As imagens são geradas a partir da saída real da ferramenta com
 `python3 scripts/generate_readme_assets.py` (requer Pillow só para gerar os
@@ -79,6 +87,78 @@ encolher junto com as correções. Problemas suprimidos aparecem no JSON
 removidos e alterados com os intervalos de colunas que mudaram, mais o delta
 de problemas de validação (novos x resolvidos). Sai com `0` se os arquivos
 forem idênticos, `1` se houver diferença. `--json` e `--html` gravam o diff.
+
+## Catálogo de códigos
+
+Todo código que o validador emite está no catálogo, com significado, causa
+comum, correção, grupo, severidade e posições quando elas são fixas:
+
+```bash
+cnab-veritas explain empresa_divergente
+cnab-veritas explain --list
+cnab-veritas explain --list --format json
+```
+
+Código digitado errado sai com `2` e sugere o mais próximo. As regras do
+SARIF usam o mesmo catálogo, então o alerta no GitHub já vem com a explicação
+e a correção.
+
+## Anonimização para suporte
+
+Arquivo de retorno real não precisa ir inteiro para o suporte do banco ou de
+um fornecedor:
+
+```bash
+cnab-veritas anonymize retorno.cnab retorno-anonimizado.cnab --report anon.json
+cnab-veritas anonymize retorno.cnab saida.cnab --keep-bank
+cnab-veritas anonymize retorno.cnab saida.cnab --keep-amounts
+```
+
+A cópia preserva número de registros, comprimento, classes de caractere,
+estrutura, contagens, quebras de linha e os problemas estruturais — arquivo
+válido continua válido, somatório divergente continua divergente, divergência
+de empresa/banco continua divergente. Inscrição, agência, conta, nomes e o
+payload dos detalhes viram valores fictícios consistentes; valores dos
+somatórios seguros viram fictícios com a mesma ordem de grandeza e o trailer
+é recalculado. `--keep-bank` mantém o código do banco e `--keep-amounts`
+mantém valores e totais reais.
+
+Limite honesto: campo específico de banco que codifique dado em pontuação ou
+espaços pode escapar. Confira a cópia antes de enviar, como qualquer anexo.
+Exemplo gerado: `examples/retorno-anonimizado.cnab`, com relatório em
+`examples/demo-anonymize.json`.
+
+## Regras ligáveis e desligáveis
+
+Por arquivo JSON ou TOML (TOML requer Python 3.11+; JSON funciona em todos):
+
+```json
+{
+  "disabled_groups": ["avisos"],
+  "rules": {"nome_banco_vazio": true, "somatorio_lote_divergente": false}
+}
+```
+
+```bash
+cnab-veritas retorno.cnab --config regras.json
+cnab-veritas retorno.cnab --disable avisos --enable nome_banco_vazio
+```
+
+Grupos: `avisos`, `cabecalhos`, `campos`, `codificacao`, `contagens`,
+`empresa`, `estrutura`, `sequencias` e `somatorios`. Precedência: linha de
+comando vence o arquivo; dentro do arquivo, `rules` vence as listas
+`disabled_*`. Desligar suprime só a emissão do problema — estrutura,
+contagens e resumo financeiro continuam calculados — e o relatório registra
+o que foi desligado e quantos problemas foram suprimidos assim. Exemplo em
+`examples/regras-exemplo.json`.
+
+## Resumo financeiro por lote
+
+Texto, JSON e HTML trazem, por lote: serviço, detalhes, segmentos, itens,
+total calculado e declarado em centavos e em reais, diferença, menor, maior
+e média — somente nos somatórios seguros (pagamento segmento A e cobrança
+serviço 01 segmento P, esta com contagem de títulos). Lote fora desses casos
+entra como `skipped`, sem valor inventado.
 
 ## Código de saída
 
@@ -119,13 +199,14 @@ serviço desconhecido.
 
 ## Relatórios
 
-Texto no terminal, JSON (schema 2.0; em lote, objeto com `files`), HTML
+Texto no terminal, JSON (schema 3.0; em lote, objeto com `files`), HTML
 autocontido, CSV (com coluna `file` e neutralização de injeção de fórmula em
 planilha) e SARIF 2.1.0 para CI/code scanning. Cada problema traz severidade,
 código, linha, coluna, campo, esperado, encontrado, mensagem e fingerprint.
 
 Relatórios de demonstração gerados dos exemplos ficam em `examples/`
-(`demo-report.json/html/csv/sarif` e `demo-diff.json`).
+(`demo-report.json/html/csv/sarif`, `demo-diff.json`, `demo-anonymize.json` e
+`retorno-anonimizado.cnab`).
 
 ## Limites
 
@@ -142,6 +223,11 @@ Relatórios de demonstração gerados dos exemplos ficam em `examples/`
   idêntico em outro registro não é detectado como novo.
 - O diff pareia registros alterados por posição no bloco de mudança; mover
   registros de lugar aparece como remoção + adição.
+- Anonimização reduz exposição, não é garantia formal: confira a cópia antes
+  de enviar. A diferença exata de um somatório divergente não é preservada,
+  só o fato de divergir; use `--keep-amounts` se o suporte precisar dela.
+- Regra desligada não valida nada no lugar: problema suprimido por
+  configuração não aparece como erro, só no contador `disabled_issues`.
 
 ## Desenvolvimento
 

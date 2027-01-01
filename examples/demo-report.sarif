@@ -6,42 +6,92 @@
       "tool": {
         "driver": {
           "name": "cnab-veritas",
-          "version": "2.0.0",
+          "version": "3.0.0",
           "informationUri": "https://github.com/MuriloRip/cnab-veritas",
           "rules": [
             {
               "id": "contagem_lote_divergente",
               "name": "contagem_lote_divergente",
               "shortDescription": {
-                "text": "contagem_lote_divergente"
+                "text": "Contagem de registros do lote divergente"
+              },
+              "fullDescription": {
+                "text": "O trailer do lote declara quantidade diferente de header + detalhes + trailer."
+              },
+              "help": {
+                "text": "Detalhe incluído ou removido sem atualizar o trailer. Correção: Recalcule a quantidade do lote e grave o novo total no trailer."
+              },
+              "properties": {
+                "group": "contagens",
+                "positions": "trailer de lote, 18-23"
               }
             },
             {
               "id": "data_invalida",
               "name": "data_invalida",
               "shortDescription": {
-                "text": "data_invalida"
+                "text": "Data inválida"
+              },
+              "fullDescription": {
+                "text": "O campo de data não forma uma data válida em DDMMAAAA."
+              },
+              "help": {
+                "text": "Dia/mês trocados, data zerada ou campo deslocado. Correção: Grave uma data real no formato DDMMAAAA, sem separadores."
+              },
+              "properties": {
+                "group": "campos",
+                "positions": "campo apontado, 8 posições"
               }
             },
             {
               "id": "sequencia_detalhe",
               "name": "sequencia_detalhe",
               "shortDescription": {
-                "text": "sequencia_detalhe"
+                "text": "Sequência de detalhes quebrada"
+              },
+              "fullDescription": {
+                "text": "O número sequencial do detalhe não segue a ordem dentro do lote."
+              },
+              "help": {
+                "text": "Detalhe removido, duplicado ou reordenado sem renumerar. Correção: Renumere os detalhes do lote a partir de 00001, sem saltos nem repetições."
+              },
+              "properties": {
+                "group": "sequencias",
+                "positions": "detalhe, 9-13"
               }
             },
             {
               "id": "somatorio_lote_divergente",
               "name": "somatorio_lote_divergente",
               "shortDescription": {
-                "text": "somatorio_lote_divergente"
+                "text": "Somatório do lote divergente"
+              },
+              "fullDescription": {
+                "text": "O total declarado no trailer difere da soma dos valores identificáveis do lote, em centavos."
+              },
+              "help": {
+                "text": "Valor alterado sem atualizar o trailer, ou total gravado em reais em vez de centavos. Correção: Some os valores dos detalhes em centavos e grave o total no trailer do lote."
+              },
+              "properties": {
+                "group": "somatorios",
+                "positions": "pagamento: detalhe A 120-134 e trailer 24-41; cobrança: detalhe P 85-99 e trailer 30-46, 53-69, 76-92, 99-115"
               }
             },
             {
               "id": "tamanho_linha",
               "name": "tamanho_linha",
               "shortDescription": {
-                "text": "tamanho_linha"
+                "text": "Registro com tamanho errado"
+              },
+              "fullDescription": {
+                "text": "Um registro não tem exatamente 240 caracteres antes da quebra de linha."
+              },
+              "help": {
+                "text": "Campo cortado, espaço final removido por editor ou linha concatenada. Correção: Complete ou corte o registro para 240 posições sem deslocar os campos."
+              },
+              "properties": {
+                "group": "codificacao",
+                "positions": "registro inteiro"
               }
             }
           ]

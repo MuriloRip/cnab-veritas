@@ -1,7 +1,7 @@
-"""Validação estrutural CNAB 240 (v2).
+"""Validação estrutural CNAB 240 (v3).
 
 Preserva os códigos de problema e as posições documentadas na v1.0.0 e
-acrescenta, de forma documentada no README/AUDIT.md:
+acrescenta, de forma documentada no README:
 
 - dígitos estritamente ASCII (a v1 aceitava ``str.isdigit()`` Unicode e podia
   levantar ``ValueError`` em ``int()`` para caracteres como ``²`` em latin-1);
@@ -21,7 +21,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.0.0"
+from .config import RuleConfig
+
+VERSION = "3.0.0"
 ASCII_DIGITS = set("0123456789")
 
 
@@ -79,7 +81,7 @@ class ValidationResult:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "schema_version": "2.0",
+            "schema_version": "3.0",
             "tool": "cnab-veritas",
             "version": VERSION,
             "file": self.file_name,
@@ -114,8 +116,11 @@ COMPANY_FIELDS = (
 
 
 class Validator:
-    def __init__(self, file_name: str, lines: list[str], raw: bytes = b"") -> None:
+    def __init__(self, file_name: str, lines: list[str], raw: bytes = b"",
+                 config: RuleConfig | None = None) -> None:
         self.result = ValidationResult(file_name=file_name)
+        self.config = config or RuleConfig()
+        self.disabled_issues = 0
         self.lines = lines
         self.raw = raw
         self.bank: str | None = None
@@ -126,6 +131,9 @@ class Validator:
 
     def issue(self, code, line, column, field_name, expected, found, message,
               severity="error"):
+        if self.config.is_disabled(code):
+            self.disabled_issues += 1
+            return
         self.result.issues.append(
             Issue(severity, code, line, column, field_name, expected,
                   _shown(found), message)
@@ -455,6 +463,7 @@ class Validator:
 
     def _check_payment_sum(self, line_no, line, lote):
         total, valid = 0, True
+        amounts: list[int] = []
         for detail_line, segment, detail in lote.details:
             if segment != "A":
                 continue
@@ -464,6 +473,7 @@ class Validator:
                 valid = False
             else:
                 total += amount
+                amounts.append(amount)
         declared = self.check_numeric(line_no, line, 24, 41,
                                       "somatória dos valores (trailer de lote)")
         if declared is None:
@@ -471,7 +481,8 @@ class Validator:
         status = "ok" if valid and declared == total else "error"
         self.sum_checks.append({"lote": lote.number, "kind": "pagamento_segmento_a",
                                 "status": status, "calculated_cents": total,
-                                "declared_cents": declared})
+                                "declared_cents": declared,
+                                "amounts_cents": amounts})
         if valid and declared != total:
             self.issue("somatorio_lote_divergente", line_no, 24,
                        "somatória dos valores (trailer de lote)", str(total),
@@ -481,6 +492,7 @@ class Validator:
 
     def _check_cobranca_sums(self, line_no, line, lote):
         total, count_p, valid = 0, 0, True
+        amounts: list[int] = []
         for detail_line, segment, detail in lote.details:
             if segment != "P":
                 continue
@@ -491,6 +503,7 @@ class Validator:
                 valid = False
             else:
                 total += amount
+                amounts.append(amount)
         declared_count = 0
         for start, end in ((24, 29), (47, 52), (70, 75), (93, 98)):
             value = self.check_numeric(line_no, line, start, end,
@@ -513,7 +526,8 @@ class Validator:
                                 "status": status, "calculated_cents": total,
                                 "declared_cents": declared_total,
                                 "calculated_titles": count_p,
-                                "declared_titles": declared_count})
+                                "declared_titles": declared_count,
+                                "amounts_cents": amounts})
         if valid and declared_count != count_p:
             self.issue("contagem_titulos_divergente", line_no, 24,
                        "quantidade de títulos (trailer de lote)", str(count_p),
@@ -545,8 +559,68 @@ class Validator:
                        "Quantidade de registros declarada difere das linhas do arquivo.")
         self.check_blank(line_no, line, 36, 240, "uso exclusivo FEBRABAN/CNAB")
 
+    def _financial_summary(self) -> list[dict[str, object]]:
+        """Resumo financeiro por lote, só onde o somatório é seguro.
+
+        Lote fora dos casos identificáveis entra como ``skipped`` sem nenhum
+        valor: inventar total de segmento desconhecido seria pior que não
+        mostrar. Valores em centavos (inteiro) e formatados em reais.
+        """
+        checks = {check.get("lote"): check for check in self.sum_checks}
+        summary: list[dict[str, object]] = []
+        for lote in self.lotes:
+            segments: dict[str, int] = {}
+            for _, segment, _ in lote.details:
+                segments[segment] = segments.get(segment, 0) + 1
+            entry: dict[str, object] = {
+                "lote": lote.number,
+                "service": lote.service or None,
+                "details": len(lote.details),
+                "segments": dict(sorted(segments.items())),
+            }
+            check = checks.get(lote.number)
+            if check is None or check.get("status") == "skipped":
+                entry["status"] = "skipped"
+                entry["reason"] = (check or {}).get(
+                    "reason",
+                    "somatório não conferido: lote sem trailer ou fora dos "
+                    "casos identificáveis com segurança")
+            else:
+                amounts = check.get("amounts_cents") or []
+                calculated = check.get("calculated_cents")
+                declared = check.get("declared_cents")
+                entry.update({
+                    "status": check.get("status"),
+                    "kind": check.get("kind"),
+                    "items": len(amounts),
+                    "calculated_cents": calculated,
+                    "declared_cents": declared,
+                    "difference_cents": (
+                        calculated - declared
+                        if isinstance(calculated, int)
+                        and isinstance(declared, int) else None),
+                    "min_cents": min(amounts) if amounts else None,
+                    "max_cents": max(amounts) if amounts else None,
+                    "average_cents": (round(sum(amounts) / len(amounts))
+                                      if amounts else None),
+                    "calculated_brl": format_brl(calculated)
+                    if isinstance(calculated, int) else None,
+                    "declared_brl": format_brl(declared)
+                    if isinstance(declared, int) else None,
+                })
+                if "calculated_titles" in check:
+                    entry["calculated_titles"] = check["calculated_titles"]
+                    entry["declared_titles"] = check["declared_titles"]
+            summary.append(entry)
+        return summary
+
     def _summary(self):
         types = [_field(line, 8, 8) for line in self.lines]
+        public_checks = [
+            {key: value for key, value in check.items()
+             if key != "amounts_cents"}
+            for check in self.sum_checks
+        ]
         self.result.summary = {
             "bank_code": self.bank,
             "direction": {"1": "remessa", "2": "retorno"}.get(self.direction or ""),
@@ -558,7 +632,10 @@ class Validator:
             "errors": sum(1 for i in self.result.issues if i.severity == "error"),
             "warnings": sum(1 for i in self.result.issues if i.severity == "warning"),
             "suppressed": len(self.result.suppressed_issues),
-            "sum_checks": self.sum_checks,
+            "disabled_issues": self.disabled_issues,
+            "rules": self.config.summary(),
+            "sum_checks": public_checks,
+            "financial_summary": self._financial_summary(),
         }
 
     def refresh_summary(self) -> None:
@@ -575,9 +652,19 @@ def split_records(data: bytes) -> list[str]:
     return [line[:-1] if line.endswith("\r") else line for line in lines]
 
 
-def validate_bytes(file_name: str, data: bytes) -> ValidationResult:
-    return Validator(file_name, split_records(data), raw=data).validate()
+def format_brl(cents: int) -> str:
+    sign = "-" if cents < 0 else ""
+    reais, centavos = divmod(abs(cents), 100)
+    grouped = f"{reais:,}".replace(",", ".")
+    return f"{sign}R$ {grouped},{centavos:02d}"
 
 
-def validate_path(path: Path) -> ValidationResult:
-    return validate_bytes(path.name, path.read_bytes())
+def validate_bytes(file_name: str, data: bytes,
+                   config: RuleConfig | None = None) -> ValidationResult:
+    return Validator(file_name, split_records(data), raw=data,
+                     config=config).validate()
+
+
+def validate_path(path: Path,
+                  config: RuleConfig | None = None) -> ValidationResult:
+    return validate_bytes(path.name, path.read_bytes(), config=config)

@@ -1,6 +1,34 @@
 # Changelog
 
-## 2.0.0 (proposta)
+## 3.0.0
+
+### Adicionado
+
+- Catálogo de códigos com `cnab-veritas explain CODIGO`, `explain --list` e
+  saída JSON: significado, causa comum, correção, grupo, severidade e
+  posições. Código desconhecido sugere o mais próximo. Regras do SARIF
+  passam a trazer título, descrição e ajuda do catálogo.
+- `cnab-veritas anonymize entrada saida`: cópia para suporte preservando
+  registros, comprimentos, classes de caractere, estrutura, contagens,
+  quebras de linha e problemas estruturais. Empresa, conta, nomes e payload
+  dos detalhes viram fictícios consistentes; valores dos somatórios seguros
+  são fictícios com trailer recalculado. Opções `--keep-bank`,
+  `--keep-amounts` e `--report`.
+- Regras ligáveis/desligáveis por `--config` JSON/TOML e por
+  `--disable`/`--enable` de código ou grupo, com precedência documentada e
+  contador de problemas suprimidos no relatório.
+- Resumo financeiro por lote em texto, JSON e HTML: itens, calculado,
+  declarado, diferença, menor, maior e média, só nos somatórios seguros;
+  lote fora deles entra como `skipped`, sem valor inventado.
+- Exemplos de configuração, arquivo anonimizado e relatório de anonimização;
+  imagem nova no README gerada da saída real.
+
+### Alterado (quebra de compatibilidade)
+
+- Schema do relatório JSON: `2.0` → `3.0`. Resumo ganha `financial_summary`,
+  `rules` e `disabled_issues`; campos anteriores continuam presentes.
+
+## 2.0.0
 
 ### Adicionado
 

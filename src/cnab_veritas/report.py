@@ -6,6 +6,7 @@ import html
 import io
 import json
 
+from .catalog import CATALOG
 from .core import VERSION, Issue, ValidationResult
 
 
@@ -27,14 +28,28 @@ def render_text(results: ValidationResult | list[ValidationResult]) -> str:
         ]
         if summary.get("direction"):
             lines.append(f"tipo: {summary['direction']} · banco: {summary.get('bank_code') or '?'}")
-        for check in summary.get("sum_checks", []):  # type: ignore[union-attr]
-            if check.get("status") == "skipped":
-                lines.append(f"lote {check.get('lote')}: {check.get('reason')}")
+        for entry in summary.get("financial_summary", []):  # type: ignore[union-attr]
+            if entry.get("status") == "skipped":
+                lines.append(
+                    f"lote {entry.get('lote')}: resumo financeiro pulado "
+                    f"({entry.get('details')} detalhes; somatório fora dos "
+                    "casos seguros)")
             else:
                 lines.append(
-                    f"lote {check.get('lote')}: somatório {check.get('status')} "
-                    f"(calculado {check.get('calculated_cents')} centavos, "
-                    f"declarado {check.get('declared_cents')} centavos)")
+                    f"lote {entry.get('lote')}: {entry.get('items')} item(ns) · "
+                    f"calculado {entry.get('calculated_brl')} · "
+                    f"declarado {entry.get('declared_brl')} · "
+                    f"diferença {entry.get('difference_cents')} centavos · "
+                    f"menor {entry.get('min_cents')} · maior {entry.get('max_cents')} · "
+                    f"média {entry.get('average_cents')} centavos "
+                    f"[{entry.get('status')}]")
+        rules = summary.get("rules") or {}
+        if rules.get("disabled_codes") or rules.get("disabled_groups"):
+            lines.append(
+                "regras desligadas: "
+                + ", ".join(rules.get("disabled_groups", [])
+                            + rules.get("disabled_codes", []))
+                + f" ({summary.get('disabled_issues', 0)} problema(s) suprimido(s))")
         if not result.issues and result.suppressed_issues:
             lines.append(f"Nenhum problema novo; {len(result.suppressed_issues)} "
                          "problema(s) conhecido(s) suprimido(s) pela baseline.")
@@ -55,7 +70,7 @@ def render_json(results: ValidationResult | list[ValidationResult]) -> str:
         payload: object = items[0].to_dict()
     else:
         payload = {
-            "schema_version": "2.0",
+            "schema_version": "3.0",
             "tool": "cnab-veritas",
             "version": VERSION,
             "valid": all(item.valid for item in items),
@@ -119,8 +134,23 @@ def render_sarif(results: ValidationResult | list[ValidationResult]) -> str:
                 "name": "cnab-veritas",
                 "version": VERSION,
                 "informationUri": "https://github.com/MuriloRip/cnab-veritas",
-                "rules": [{"id": code, "name": code,
-                           "shortDescription": {"text": code}} for code in codes],
+                "rules": [{
+                    "id": code,
+                    "name": code,
+                    "shortDescription": {
+                        "text": CATALOG[code].title if code in CATALOG else code},
+                    "fullDescription": {
+                        "text": CATALOG[code].meaning if code in CATALOG else code},
+                    "help": {
+                        "text": (f"{CATALOG[code].likely_cause} "
+                                 f"Correção: {CATALOG[code].fix}")
+                        if code in CATALOG else code},
+                    "properties": {
+                        "group": CATALOG[code].group if code in CATALOG else None,
+                        "positions": (CATALOG[code].positions
+                                      if code in CATALOG else None),
+                    },
+                } for code in codes],
             }},
             "results": [
                 _sarif_result(item.file_name, issue, suppressed=False)
@@ -148,9 +178,31 @@ def render_html(results: ValidationResult | list[ValidationResult]) -> str:
             f"<td><code>{html.escape(issue.code)}</code></td></tr>"
             for issue in result.issues
         ) or '<tr><td colspan="8">Nenhum problema estrutural encontrado.</td></tr>'
+        financial_rows = "\n".join(
+            "<tr>"
+            f"<td>{entry.get('lote')}</td><td>{html.escape(str(entry.get('service') or ''))}</td>"
+            f"<td>{entry.get('details')}</td><td>{html.escape(str(entry.get('status')))}</td>"
+            f"<td>{entry.get('items', '')}</td>"
+            f"<td>{html.escape(str(entry.get('calculated_brl') or ''))}</td>"
+            f"<td>{html.escape(str(entry.get('declared_brl') or ''))}</td>"
+            f"<td>{entry.get('difference_cents', '')}</td></tr>"
+            for entry in summary.get("financial_summary", [])
+        )
+        financial = ""
+        if financial_rows:
+            financial = f"""
+<h3>Resumo financeiro por lote</h3>
+<table>
+<thead><tr><th>Lote</th><th>Serviço</th><th>Detalhes</th><th>Status</th><th>Itens</th><th>Calculado</th><th>Declarado</th><th>Diferença (centavos)</th></tr></thead>
+<tbody>
+{financial_rows}
+</tbody>
+</table>"""
         sections.append(f"""
 <h2>{html.escape(result.file_name)}</h2>
 <p class="status">{status} — {summary.get('records', 0)} registros, {summary.get('lotes', 0)} lotes, {summary.get('details', 0)} detalhes, {summary.get('errors', 0)} erros, {summary.get('warnings', 0)} alertas, {summary.get('suppressed', 0)} suprimidos pela baseline.</p>
+{financial}
+<h3>Problemas</h3>
 <table>
 <thead><tr><th>Severidade</th><th>Linha</th><th>Coluna</th><th>Campo</th><th>Esperado</th><th>Encontrado</th><th>Mensagem</th><th>Código</th></tr></thead>
 <tbody>

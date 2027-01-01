@@ -96,7 +96,7 @@ class CoreCompatTests(unittest.TestCase):
 
 
 class NewValidationTests(unittest.TestCase):
-    """Validações novas da v2 (ver AUDIT.md)."""
+    """Validações novas da v2."""
 
     def test_unicode_digit_does_not_crash(self):
         # '²' (latin-1 0xB2): str.isdigit() é True, int() levanta ValueError.

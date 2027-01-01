@@ -1,7 +1,7 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "3.0",
   "tool": "cnab-veritas",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "file": "retorno-com-erros.cnab",
   "valid": false,
   "summary": {
@@ -16,6 +16,12 @@
     "errors": 5,
     "warnings": 0,
     "suppressed": 0,
+    "disabled_issues": 0,
+    "rules": {
+      "source": null,
+      "disabled_codes": [],
+      "disabled_groups": []
+    },
     "sum_checks": [
       {
         "lote": 1,
@@ -23,6 +29,27 @@
         "status": "error",
         "calculated_cents": 175050,
         "declared_cents": 999
+      }
+    ],
+    "financial_summary": [
+      {
+        "lote": 1,
+        "service": "20",
+        "details": 2,
+        "segments": {
+          "A": 2
+        },
+        "status": "error",
+        "kind": "pagamento_segmento_a",
+        "items": 2,
+        "calculated_cents": 175050,
+        "declared_cents": 999,
+        "difference_cents": 174051,
+        "min_cents": 25050,
+        "max_cents": 150000,
+        "average_cents": 87525,
+        "calculated_brl": "R$ 1.750,50",
+        "declared_brl": "R$ 9,99"
       }
     ]
   },
