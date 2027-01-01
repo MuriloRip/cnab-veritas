@@ -1,7 +1,7 @@
 {
-  "schema_version": "3.0",
+  "schema_version": "4.0",
   "tool": "cnab-veritas",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "file": "retorno-com-erros.cnab",
   "valid": false,
   "summary": {
@@ -17,6 +17,10 @@
     "warnings": 0,
     "suppressed": 0,
     "disabled_issues": 0,
+    "issues_stored": 5,
+    "issues_omitted": 0,
+    "max_issues": 10000,
+    "lote_summaries_omitted": 0,
     "rules": {
       "source": null,
       "disabled_codes": [],
@@ -28,7 +32,11 @@
         "kind": "pagamento_segmento_a",
         "status": "error",
         "calculated_cents": 175050,
-        "declared_cents": 999
+        "declared_cents": 999,
+        "items": 2,
+        "min_cents": 25050,
+        "max_cents": 150000,
+        "average_cents": 87525
       }
     ],
     "financial_summary": [

@@ -146,7 +146,7 @@ class FinancialSummaryTests(unittest.TestCase):
         self.assertEqual(entry["calculated_brl"], "R$ 1.750,50")
         self.assertIn("R$ 1.750,50", render_text(result))
         self.assertIn("Resumo financeiro por lote", render_html(result))
-        self.assertEqual(json.loads(render_json(result))["schema_version"], "3.0")
+        self.assertEqual(json.loads(render_json(result))["schema_version"], "4.0")
         self.assertEqual(format_brl(-123456), "-R$ 1.234,56")
 
     def test_cobranca_summary_and_skipped_without_amounts(self):

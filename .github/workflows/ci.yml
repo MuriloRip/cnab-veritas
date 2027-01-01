@@ -21,3 +21,7 @@ jobs:
           PYTHONPATH=src python -m cnab_veritas examples/retorno-com-erros.cnab --quiet --config examples/regras-exemplo.json || test $? -eq 1
           PYTHONPATH=src python -m cnab_veritas anonymize examples/retorno-com-erros.cnab anonimizado.cnab --report anon.json
           PYTHONPATH=src python -m cnab_veritas anonimizado.cnab --quiet || test $? -eq 1
+      - name: Streaming e teto de problemas
+        run: |
+          PYTHONPATH=src python -m cnab_veritas examples/retorno-com-erros.cnab --quiet --max-issues 2 --json capped.json || test $? -eq 1
+          grep -q '"issues_omitted"' capped.json

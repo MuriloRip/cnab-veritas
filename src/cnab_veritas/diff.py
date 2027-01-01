@@ -47,10 +47,26 @@ def _changed_ranges(old: str, new: str) -> list[dict[str, object]]:
     return ranges
 
 
+MAX_DIFF_RECORDS = 250_000
+
+
 def diff_bytes(old_name: str, old_data: bytes,
                new_name: str, new_data: bytes) -> dict[str, object]:
+    """Diff registro a registro.
+
+    O pareamento (SequenceMatcher) guarda os dois arquivos e pode custar
+    tempo quadrático no pior caso, então há teto explícito de registros
+    por arquivo: acima dele levanta ``ValueError`` em vez de travar ou
+    estourar memória. Para arquivo maior, valide cada versão e compare
+    os relatórios/baselines.
+    """
     old_lines = split_records(old_data)
     new_lines = split_records(new_data)
+    if len(old_lines) > MAX_DIFF_RECORDS or len(new_lines) > MAX_DIFF_RECORDS:
+        raise ValueError(
+            f"diff limitado a {MAX_DIFF_RECORDS} registros por arquivo "
+            f"(recebidos {len(old_lines)} e {len(new_lines)}); valide cada "
+            "versão e compare os relatórios")
     changes: list[dict[str, object]] = []
     matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
@@ -92,7 +108,7 @@ def diff_bytes(old_name: str, old_data: bytes,
         resolved_issues.extend(i.to_dict() for i in by_fp_old[fingerprint][:count])
 
     return {
-        "schema_version": "2.0",
+        "schema_version": "3.0",
         "tool": "cnab-veritas",
         "version": VERSION,
         "old_file": old_name,
@@ -108,6 +124,8 @@ def diff_bytes(old_name: str, old_data: bytes,
             "new_valid": new_result.valid,
             "new_issues": len(new_issues),
             "resolved_issues": len(resolved_issues),
+            "issues_truncated": bool(old_result.truncated
+                                     or new_result.truncated),
         },
         "changes": changes,
         "new_issues": new_issues,

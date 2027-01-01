@@ -39,10 +39,20 @@ enviar, como conferiria qualquer anexo.
 from __future__ import annotations
 
 import hashlib
+import os
 import string
+import tempfile
 from dataclasses import dataclass, field
 
-from .core import split_records, validate_bytes
+from pathlib import Path
+
+from .core import (
+    _is_ascii_digits,
+    iter_raw_records,
+    split_records,
+    validate_bytes,
+    validate_path,
+)
 
 DIGITS = "0123456789"
 LETTERS = string.ascii_uppercase
@@ -54,7 +64,7 @@ def _derived(value: str, alphabet: str, salt: str) -> str:
     counter = 0
     while len(out) < len(value):
         digest = hashlib.sha256(
-            f"cnab-veritas-anon|{salt}|{counter}|{value}".encode("latin-1")
+            f"cnab-veritas-anon|{salt}|{counter}|{value}".encode("utf-8")
         ).digest()
         out.extend(alphabet[byte % len(alphabet)] for byte in digest)
         counter += 1
@@ -69,7 +79,11 @@ def _fake_digits(value: str, salt: str) -> str:
 
 
 def _fake_letters(value: str, salt: str) -> str:
-    return _derived(value.upper(), LETTERS, salt)
+    # upper() de ÿ/µ/ß sai do latin-1 ou muda o comprimento (ß -> SS);
+    # normaliza só caractere cuja maiúscula tem 1 caractere.
+    normalized = "".join(
+        char.upper() if len(char.upper()) == 1 else char for char in value)
+    return _derived(normalized, LETTERS, salt)
 
 
 def _transform_runs(text: str, salt: str) -> str:
@@ -122,6 +136,119 @@ class _LoteState:
     trailer_index: int | None = None
 
 
+MAX_ANONYMIZE_RECORD = 8192
+_COMPANY_CACHE_LIMIT = 10_000
+
+
+class _Transformer:
+    """Transformação registro a registro, sem guardar o arquivo.
+
+    Valores fictícios são determinísticos a partir do original, então o
+    cache de empresa é só otimização e tem teto; o mapa de bancos é
+    limitado pelos 1.000 códigos de 3 dígitos possíveis.
+    """
+
+    def __init__(self, keep_bank: bool = False) -> None:
+        self.keep_bank = keep_bank
+        self.bank_map: dict[str, str] = {}
+        self.company_cache: dict[tuple[int, int, str], str] = {}
+        self.replaced = {"company_fields": 0, "detail_payloads": 0,
+                         "amounts": 0}
+
+    def fake_bank(self, code: str) -> str:
+        if self.keep_bank or not _is_ascii_digits(code):
+            return code
+        if code not in self.bank_map:
+            self.bank_map[code] = f"{len(self.bank_map) + 1:03d}"
+        return self.bank_map[code]
+
+    def fake_company(self, start: int, end: int, value: str) -> str:
+        key = (start, end, value)
+        cached = self.company_cache.get(key)
+        if cached is not None:
+            return cached
+        if start == 73:  # nome da empresa
+            label = "EMPRESA ANONIMIZADA " + _fake_letters(
+                value.strip(), "company-name")[:6]
+            result = (label.ljust(end - start + 1)[: end - start + 1]
+                      if value.strip() else value)
+        else:
+            result = _fake_digits(value, f"company-{start}")
+        if len(self.company_cache) >= _COMPANY_CACHE_LIMIT:
+            self.company_cache.clear()
+        self.company_cache[key] = result
+        return result
+
+    def transform(self, line: str) -> str:
+        """Cópia fictícia do registro, sem mexer em valores/totais seguros."""
+        record_type = _field(line, 8, 8)
+        new = _replace(line, 1, self.fake_bank(_field(line, 1, 3)))
+        if record_type in ("0", "1"):
+            for start, end in ((19, 32), (53, 57), (59, 70), (73, 102)):
+                value = _field(line, start, end)
+                new = _replace(new, start, self.fake_company(start, end, value))
+                self.replaced["company_fields"] += 1
+            new = _replace(new, 33, _transform_runs(_field(line, 33, 52),
+                                                    "company-extra"))
+            new = _replace(new, 58, _transform_runs(_field(line, 58, 58),
+                                                    "agency-dv"))
+            new = _replace(new, 71, _transform_runs(_field(line, 71, 72),
+                                                    "account-dv"))
+            if record_type == "0":
+                if _field(line, 103, 132).strip():
+                    new = _replace(new, 103, "BANCO".ljust(30))
+                new = _replace(new, 158, _fake_digits(_field(line, 158, 163),
+                                                      "file-seq"))
+                new = _replace(new, 167, _transform_runs(_field(line, 167, 211),
+                                                         "header-file"))
+            else:
+                new = _replace(new, 103, _transform_runs(_field(line, 103, 222),
+                                                         "header-lote"))
+                new = _replace(new, 231, _transform_runs(_field(line, 231, 240),
+                                                         "header-lote-tail"))
+        elif record_type == "3":
+            new = _replace(new, 15, _transform_runs(line[14:], "detail"))
+            self.replaced["detail_payloads"] += 1
+        elif record_type == "5":
+            new = _replace(new, 24, _transform_runs(line[23:], "trailer-lote"))
+        elif record_type == "9":
+            new = _replace(new, 30, _transform_runs(line[29:], "trailer-file"))
+        else:
+            new = _replace(new, 9, _transform_runs(line[8:], "unknown"))
+        return new
+
+
+def _report(records: int, keep_bank: bool, keep_amounts: bool,
+            replaced: dict[str, int], before, after) -> dict[str, object]:
+    def section(result) -> dict[str, object]:
+        counts: dict[str, int] = {}
+        for issue in result.issues:
+            counts[issue.code] = counts.get(issue.code, 0) + 1
+        return {
+            "valid": result.valid,
+            "errors": result.summary["errors"],
+            "warnings": result.summary["warnings"],
+            "issue_codes": dict(sorted(counts.items())),
+            "issues_omitted": result.issues_omitted,
+        }
+
+    return {
+        "tool": "cnab-veritas",
+        "records": records,
+        "keep_bank": keep_bank,
+        "keep_amounts": keep_amounts,
+        "replaced": replaced,
+        "validation_before": section(before),
+        "validation_after": section(after),
+        "note": (
+            "Estrutura, comprimentos, classes de caractere, contagens e "
+            "problemas estruturais são preservados. Confira o arquivo antes "
+            "de enviar: campo específico de banco pode codificar dado de "
+            "forma que esta transformação não reconhece."),
+    }
+
+
+
 def anonymize_bytes(data: bytes, *, keep_bank: bool = False,
                     keep_amounts: bool = False) -> AnonymizeResult:
     bom = data.startswith(b"\xef\xbb\xbf")
@@ -135,99 +262,42 @@ def anonymize_bytes(data: bytes, *, keep_bank: bool = False,
     else:
         final_newline = False
     lines: list[str] = []
-    for raw in raw_lines:
-        if raw.endswith(b"\r"):
+    for index, raw in enumerate(raw_lines):
+        is_last_without_newline = index == len(raw_lines) - 1 and not final_newline
+        if raw.endswith(b"\r") and not is_last_without_newline:
             endings.append(b"\r\n")
             raw = raw[:-1]
+        elif is_last_without_newline:
+            # \r final sem \n é conteúdo, não quebra: preservar o byte.
+            endings.append(b"")
         else:
             endings.append(b"\n")
         lines.append(raw.decode("latin-1"))
-    if not final_newline and endings:
-        endings[-1] = b""
 
+    for raw in raw_lines:
+        if len(raw) > MAX_ANONYMIZE_RECORD + 1:
+            raise ValueError(
+                f"registro passa de {MAX_ANONYMIZE_RECORD} bytes; "
+                "acima do limite para anonimização")
     before = validate_bytes("original.cnab", data)
 
-    bank_map: dict[str, str] = {}
-    company_cache: dict[tuple[int, int, str], str] = {}
+    transformer = _Transformer(keep_bank=keep_bank)
+    replaced = transformer.replaced
     lotes: list[_LoteState] = []
     current: _LoteState | None = None
     out_lines: list[str] = []
-    replaced = {"company_fields": 0, "detail_payloads": 0, "amounts": 0}
-
-    def fake_bank(code: str) -> str:
-        if keep_bank or not code.isdigit():
-            return code
-        if code not in bank_map:
-            bank_map[code] = f"{len(bank_map) + 1:03d}"
-        return bank_map[code]
-
-    def fake_company(start: int, end: int, value: str) -> str:
-        key = (start, end, value)
-        if key not in company_cache:
-            if start == 73:  # nome da empresa
-                label = "EMPRESA ANONIMIZADA " + _fake_letters(
-                    value.strip(), "company-name")[:6]
-                company_cache[key] = label.ljust(end - start + 1)[: end - start + 1] \
-                    if value.strip() else value
-            else:
-                company_cache[key] = _fake_digits(value, f"company-{start}")
-        return company_cache[key]
-
     for line in lines:
         record_type = _field(line, 8, 8)
-        new = line
-        # Banco consistente (ou divergência preservada).
-        new = _replace(new, 1, fake_bank(_field(line, 1, 3)))
-        if record_type in ("0", "1"):
-            for start, end in ((19, 32), (53, 57), (59, 70), (73, 102)):
-                value = _field(line, start, end)
-                new = _replace(new, start, fake_company(start, end, value))
-                replaced["company_fields"] += 1
-            # Convênio e dígitos verificadores entre os campos conhecidos.
-            new = _replace(new, 33, _transform_runs(_field(line, 33, 52),
-                                                    "company-extra"))
-            new = _replace(new, 58, _transform_runs(_field(line, 58, 58),
-                                                    "agency-dv"))
-            new = _replace(new, 71, _transform_runs(_field(line, 71, 72),
-                                                    "account-dv"))
-            if record_type == "0":
-                # Nome do banco e sequencial do arquivo não identificam a
-                # empresa, mas também não precisam ir reais.
-                if _field(line, 103, 132).strip():
-                    new = _replace(new, 103, "BANCO".ljust(30))
-                new = _replace(new, 158, _fake_digits(_field(line, 158, 163),
-                                                       "file-seq"))
-                # Campos não estruturais entre layout e reservado final.
-                new = _replace(new, 167, _transform_runs(_field(line, 167, 211),
-                                                         "header-file"))
-            else:
-                current = _LoteState(service=_field(line, 10, 11))
-                lotes.append(current)
-                new = _replace(new, 103, _transform_runs(_field(line, 103, 222),
-                                                         "header-lote"))
-                new = _replace(new, 231, _transform_runs(_field(line, 231, 240),
-                                                         "header-lote-tail"))
-        elif record_type == "3":
-            segment = _field(line, 14, 14)
-            if current is not None:
-                current.segments.append(segment)
-                current.detail_indexes.append(len(out_lines))
-            # Estrutura até o segmento fica; o resto é dado do detalhe.
-            new = _replace(new, 15, _transform_runs(line[14:], "detail"))
-            replaced["detail_payloads"] += 1
-        elif record_type == "5":
-            if current is not None:
-                current.trailer_index = len(out_lines)
-                current = None
-            # Contagem (18-23) fica; totais são recalculados abaixo quando
-            # o somatório é seguro. O resto perde o valor real.
-            new = _replace(new, 24, _transform_runs(line[23:], "trailer-lote"))
-        elif record_type == "9":
-            # Contagens (18-29) ficam; o resto já deveria ser reservado.
-            new = _replace(new, 30, _transform_runs(line[29:], "trailer-file"))
-        else:
-            new = _replace(new, 9, _transform_runs(line[8:], "unknown"))
-        out_lines.append(new)
+        if record_type == "1":
+            current = _LoteState(service=_field(line, 10, 11))
+            lotes.append(current)
+        elif record_type == "3" and current is not None:
+            current.segments.append(_field(line, 14, 14))
+            current.detail_indexes.append(len(out_lines))
+        elif record_type == "5" and current is not None:
+            current.trailer_index = len(out_lines)
+            current = None
+        out_lines.append(transformer.transform(line))
 
     if keep_amounts:
         _restore_amounts(lines, out_lines, lotes)
@@ -242,36 +312,8 @@ def anonymize_bytes(data: bytes, *, keep_bank: bool = False,
         rebuilt = b"\xef\xbb\xbf" + rebuilt
     after = validate_bytes("anonimizado.cnab", rebuilt)
 
-    def issue_counts(result) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for issue in result.issues:
-            counts[issue.code] = counts.get(issue.code, 0) + 1
-        return dict(sorted(counts.items()))
-
-    report: dict[str, object] = {
-        "tool": "cnab-veritas",
-        "records": len(lines),
-        "keep_bank": keep_bank,
-        "keep_amounts": keep_amounts,
-        "replaced": replaced,
-        "validation_before": {
-            "valid": before.valid,
-            "errors": before.summary["errors"],
-            "warnings": before.summary["warnings"],
-            "issue_codes": issue_counts(before),
-        },
-        "validation_after": {
-            "valid": after.valid,
-            "errors": after.summary["errors"],
-            "warnings": after.summary["warnings"],
-            "issue_codes": issue_counts(after),
-        },
-        "note": (
-            "Estrutura, comprimentos, classes de caractere, contagens e "
-            "problemas estruturais são preservados. Confira o arquivo antes "
-            "de enviar: campo específico de banco pode codificar dado de "
-            "forma que esta transformação não reconhece."),
-    }
+    report = _report(len(lines), keep_bank, keep_amounts, replaced,
+                     before, after)
     return AnonymizeResult(data=rebuilt, report=report)
 
 
@@ -298,7 +340,7 @@ def _recalculate_totals(original: list[str], out: list[str],
             if _field(original[index], 14, 14) != segment:
                 continue
             raw_amount = _field(original[index], start, end)
-            if not raw_amount.isdigit():
+            if not _is_ascii_digits(raw_amount):
                 continue  # campo inválido continua inválido após transformar
             fake = _fake_amount(raw_amount)
             total += fake
@@ -310,7 +352,7 @@ def _recalculate_totals(original: list[str], out: list[str],
         original_trailer = original[lote.trailer_index]
         if segment == "A":
             declared_raw = _field(original_trailer, 24, 41)
-            if declared_raw.isdigit():
+            if _is_ascii_digits(declared_raw):
                 # Preserva divergir/conferir, sem preservar a diferença.
                 declared = total if int(declared_raw) == _original_total(
                     original, lote, segment, start, end) else total + 1
@@ -319,12 +361,12 @@ def _recalculate_totals(original: list[str], out: list[str],
             original_count = sum(
                 int(_field(original_trailer, s, e))
                 for s, e in ((24, 29), (47, 52), (70, 75), (93, 98))
-                if _field(original_trailer, s, e).isdigit())
+                if _is_ascii_digits(_field(original_trailer, s, e)))
             original_total = _original_total(original, lote, segment, start, end)
             declared_total_raw = sum(
                 int(_field(original_trailer, s, e))
                 for s, e in ((30, 46), (53, 69), (76, 92), (99, 115))
-                if _field(original_trailer, s, e).isdigit())
+                if _is_ascii_digits(_field(original_trailer, s, e)))
             declared_count = count if original_count == count else count + 1
             declared_total = (total if declared_total_raw == original_total
                               else total + 1)
@@ -352,7 +394,7 @@ def _original_total(original: list[str], lote: _LoteState, segment: str,
         if _field(original[index], 14, 14) != segment:
             continue
         value = _field(original[index], start, end)
-        if value.isdigit():
+        if _is_ascii_digits(value):
             total += int(value)
     return total
 
@@ -380,3 +422,155 @@ def _restore_amounts(original: list[str], out: list[str],
                                (70, 75), (76, 92), (93, 98), (99, 115)):
                 trailer = _replace(trailer, start, _field(source, start, end))
         out[lote.trailer_index] = trailer
+
+
+@dataclass
+class _LoteTotals:
+    service: str = ""
+    segments: set[str] = field(default_factory=set)
+    a_count: int = 0
+    a_original: int = 0
+    a_fake: int = 0
+    p_count: int = 0
+    p_original: int = 0
+    p_fake: int = 0
+    trailer_seen: bool = False
+
+
+def _spec_for(totals: _LoteTotals) -> tuple[str, int, int] | None:
+    if totals.service == "01" and "P" in totals.segments:
+        return ("P", 85, 99)
+    if "A" in totals.segments and "P" not in totals.segments:
+        return ("A", 120, 134)
+    return None
+
+
+def anonymize_path(source: Path, destination: Path, *,
+                   keep_bank: bool = False,
+                   keep_amounts: bool = False) -> dict[str, object]:
+    """Anonimiza em streaming, em duas passadas, sem carregar o arquivo.
+
+    Primeira passada: agregados por lote (segmentos e totais seguros).
+    Segunda: transforma registro a registro e grava num temporário no
+    mesmo diretório, renomeado só no fim — erro no meio não deixa saída
+    parcial no destino. Memória: agregados por lote + um registro
+    (teto de ``MAX_ANONYMIZE_RECORD`` bytes por registro).
+    """
+    before = validate_path(source)
+    with source.open("rb") as stream:
+        bom = stream.read(3) == b"\xef\xbb\xbf"
+    lotes: list[_LoteTotals] = []
+    current: _LoteTotals | None = None
+    records = 0
+    with source.open("rb") as stream:
+        if bom:
+            stream.read(3)
+        for _line_no, raw, _ending in iter_raw_records(
+                stream, MAX_ANONYMIZE_RECORD):
+            records += 1
+            line = raw.decode("latin-1")
+            record_type = _field(line, 8, 8)
+            if record_type == "1":
+                current = _LoteTotals(service=_field(line, 10, 11))
+                lotes.append(current)
+            elif record_type == "3" and current is not None:
+                segment = _field(line, 14, 14)
+                current.segments.add(segment)
+                if segment == "A":
+                    raw_amount = _field(line, 120, 134)
+                    if _is_ascii_digits(raw_amount):
+                        current.a_count += 1
+                        current.a_original += int(raw_amount)
+                        current.a_fake += _fake_amount(raw_amount)
+                elif segment == "P":
+                    raw_amount = _field(line, 85, 99)
+                    if _is_ascii_digits(raw_amount):
+                        current.p_count += 1
+                        current.p_original += int(raw_amount)
+                        current.p_fake += _fake_amount(raw_amount)
+            elif record_type == "5" and current is not None:
+                current.trailer_seen = True
+                current = None
+
+    transformer = _Transformer(keep_bank=keep_bank)
+    lote_index = -1
+    active: _LoteTotals | None = None
+    fd, temp_name = tempfile.mkstemp(
+        dir=destination.parent, prefix=".cnab-veritas-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as out, source.open("rb") as stream:
+            if bom:
+                stream.read(3)
+                out.write(b"\xef\xbb\xbf")
+            for _line_no, raw, ending in iter_raw_records(
+                    stream, MAX_ANONYMIZE_RECORD):
+                line = raw.decode("latin-1")
+                record_type = _field(line, 8, 8)
+                if record_type == "1":
+                    lote_index += 1
+                    active = lotes[lote_index] if lote_index < len(lotes) else None
+                new = transformer.transform(line)
+                spec = _spec_for(active) if active is not None else None
+                if spec is not None and record_type == "3":
+                    segment, start, end = spec
+                    if _field(line, 14, 14) == segment:
+                        raw_amount = _field(line, start, end)
+                        if keep_amounts:
+                            new = _replace(new, start, raw_amount)
+                        elif _is_ascii_digits(raw_amount):
+                            fake = _fake_amount(raw_amount)
+                            new = _replace(new, start,
+                                           f"{fake:0{end - start + 1}d}")
+                            transformer.replaced["amounts"] += 1
+                elif spec is not None and record_type == "5" and active is not None:
+                    segment = spec[0]
+                    if keep_amounts:
+                        if segment == "A":
+                            new = _replace(new, 24, _field(line, 24, 41))
+                        else:
+                            for start, end in ((24, 29), (30, 46), (47, 52),
+                                               (53, 69), (70, 75), (76, 92),
+                                               (93, 98), (99, 115)):
+                                new = _replace(new, start,
+                                               _field(line, start, end))
+                    elif segment == "A":
+                        declared_raw = _field(line, 24, 41)
+                        if _is_ascii_digits(declared_raw):
+                            declared = (active.a_fake
+                                        if int(declared_raw) == active.a_original
+                                        else active.a_fake + 1)
+                            new = _replace(new, 24, f"{declared:018d}")
+                    else:
+                        original_count = sum(
+                            int(_field(line, s, e))
+                            for s, e in ((24, 29), (47, 52), (70, 75), (93, 98))
+                            if _is_ascii_digits(_field(line, s, e)))
+                        declared_total_raw = sum(
+                            int(_field(line, s, e))
+                            for s, e in ((30, 46), (53, 69), (76, 92), (99, 115))
+                            if _is_ascii_digits(_field(line, s, e)))
+                        declared_count = (active.p_count
+                                          if original_count == active.p_count
+                                          else active.p_count + 1)
+                        declared_total = (active.p_fake
+                                          if declared_total_raw == active.p_original
+                                          else active.p_fake + 1)
+                        new = _replace(new, 24, f"{declared_count:06d}")
+                        new = _replace(new, 30, f"{declared_total:017d}")
+                        for start, width in ((47, 6), (53, 17), (70, 6),
+                                             (76, 17), (93, 6), (99, 17)):
+                            new = _replace(new, start, "0" * width)
+                    active = None
+                elif record_type == "5":
+                    active = None
+                out.write(new.encode("latin-1") + ending)
+        os.replace(temp_name, destination)
+    except BaseException:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
+    after = validate_path(destination)
+    return _report(records, keep_bank, keep_amounts, transformer.replaced,
+                   before, after)

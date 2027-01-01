@@ -1,5 +1,48 @@
 # Changelog
 
+## 4.0.0
+
+### Adicionado
+
+- Validação em streaming, de passagem única: arquivo lido em blocos,
+  registro a registro, sem guardar linhas nem detalhes — só agregados do
+  lote aberto. Arquivo válido de 1.000.042 registros (242 MB) validou em
+  cerca de 14 s com pico de memória abaixo de 5 MB nesta máquina.
+- `--max-issues N` (padrão 10.000, `0` = sem limite): teto de problemas
+  guardados por arquivo. Totais de erros/alertas e código de saída
+  continuam exatos; o excedente é contado em `issues_omitted` e o
+  relatório avisa. Baseline com resultado truncado é recusada.
+- Resumo financeiro/somatórios limitados aos primeiros 10.000 lotes
+  (`lote_summaries_omitted` conta o resto).
+- Anonimização em streaming em duas passadas (`anonymize_path`), com
+  teto de 8.192 bytes por registro e saída gravada via temporário
+  renomeado só no fim.
+- Tetos claros onde antes havia risco de memória/tempo: diff até
+  250.000 registros por arquivo, configuração até 1 MB, baseline até
+  64 MB — acima disso, erro de entrada com orientação, não travamento.
+- Fuzzing/property tests na suíte: arquivos mutados (troca, corte,
+  inserção, duplicação, truncamento, bytes de controle) em todos os
+  pontos de entrada, com invariantes de anonimização conferidas.
+
+### Corrigido
+
+- Anonimização quebrava com exceção em letra como `ÿ`/`µ` (maiúscula fora
+  do latin-1) e mudava comprimento com `ß`; campo de valor com dígito
+  Unicode (`²`) também podia quebrar. Agora é tratado sem exceção e sem
+  mudar o comprimento do registro.
+- Anonimização perdia o `\r` final de arquivo sem quebra de linha final,
+  mudando número/comprimento de registros. `\r` final sem `\n` é
+  conteúdo e é preservado.
+- Contagens do trailer de arquivo precoce eram conferidas contra os
+  lotes vistos até ali; agora são conferidas contra o arquivo inteiro.
+
+### Alterado (quebra de compatibilidade)
+
+- Schema do relatório JSON: `3.0` → `4.0`. Resumo ganha `issues_stored`,
+  `issues_omitted`, `max_issues` e `lote_summaries_omitted`;
+  `sum_checks` ganha `items`, `min_cents`, `max_cents` e `average_cents`.
+  Schema do diff: `2.0` → `3.0`, com `issues_truncated` no resumo.
+
 ## 3.0.0
 
 ### Adicionado

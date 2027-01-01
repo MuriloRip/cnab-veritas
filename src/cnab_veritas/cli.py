@@ -13,13 +13,14 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .anonymize import anonymize_bytes
+from .anonymize import anonymize_path
 from .baseline import apply_baseline, load_baseline, render_baseline
 from .catalog import CATALOG, catalog_payload, catalog_text, explain_text
 from .config import RuleConfig, apply_cli_overrides, load_config
-from .core import validate_path
+from .core import DEFAULT_MAX_ISSUES, validate_path
 from .diff import diff_bytes, render_diff_html, render_diff_json, render_diff_text
-from .report import render_csv, render_html, render_json, render_sarif, render_text
+from .report import (render_html, render_json, render_sarif,
+                     render_text, write_csv, write_json)
 
 
 def build_validate_parser() -> argparse.ArgumentParser:
@@ -56,6 +57,11 @@ def build_validate_parser() -> argparse.ArgumentParser:
                         help="formato impresso no terminal (padrão: text)")
     parser.add_argument("--quiet", action="store_true",
                         help="não imprime o relatório em texto")
+    parser.add_argument("--max-issues", type=int, default=DEFAULT_MAX_ISSUES,
+                        metavar="N",
+                        help="máximo de problemas guardados por arquivo "
+                             "(padrão: %(default)s; 0 = sem limite). Totais "
+                             "continuam exatos mesmo com omissão")
     parser.add_argument("--version", action="version",
                         version=f"cnab-veritas {__version__}")
     return parser
@@ -162,12 +168,24 @@ def run_validate(argv: list[str]) -> int:
     except ValueError as exc:
         print(f"Erro de entrada: {exc}", file=sys.stderr)
         return 2
+    if args.max_issues < 0:
+        print("Erro de entrada: --max-issues deve ser >= 0.", file=sys.stderr)
+        return 2
     try:
-        results = [validate_path(path, config=config) for path in inputs]
+        results = [validate_path(path, config=config,
+                                 max_issues=args.max_issues)
+                   for path in inputs]
     except OSError as exc:
         print(f"Erro de entrada: não foi possível ler o arquivo: {exc}", file=sys.stderr)
         return 2
 
+    if (args.baseline is not None or args.write_baseline is not None) and \
+            any(result.truncated for result in results):
+        print("Erro de entrada: problemas omitidos pelo teto "
+              "(--max-issues) tornam a baseline incompleta; aumente "
+              "--max-issues para usar baseline neste arquivo.",
+              file=sys.stderr)
+        return 2
     stale: list[dict[str, object]] = []
     if args.baseline is not None:
         try:
@@ -184,10 +202,23 @@ def run_validate(argv: list[str]) -> int:
             print(f"baseline: {len(stale)} entrada(s) obsoleta(s) — problema já "
                   "corrigido; regenere com --write-baseline para encolher a baseline.")
 
+    try:
+        if args.json is not None:
+            with args.json.open("w", encoding="utf-8", newline="") as handle:
+                write_json(results, handle)
+            if not args.quiet:
+                print(f"relatório: {args.json}")
+        if args.csv is not None:
+            with args.csv.open("w", encoding="utf-8", newline="") as handle:
+                write_csv(results, handle)
+            if not args.quiet:
+                print(f"relatório: {args.csv}")
+    except OSError as exc:
+        print(f"Erro de entrada: não foi possível gravar relatório: {exc}",
+              file=sys.stderr)
+        return 2
     pairs: list[tuple[Path | None, str]] = [
-        (args.json, render_json(results)),
         (args.html, render_html(results)),
-        (args.csv, render_csv(results)),
         (args.sarif, render_sarif(results)),
         (args.write_baseline, render_baseline(results)),
     ]
@@ -211,8 +242,8 @@ def run_diff(argv: list[str]) -> int:
     try:
         diff = diff_bytes(args.old.name, args.old.read_bytes(),
                           args.new.name, args.new.read_bytes())
-    except OSError as exc:
-        print(f"Erro de entrada: não foi possível ler o arquivo: {exc}", file=sys.stderr)
+    except (OSError, ValueError) as exc:
+        print(f"Erro de entrada: {exc}", file=sys.stderr)
         return 2
     if not args.quiet:
         print(render_diff_text(diff), end="")
@@ -276,23 +307,22 @@ def run_anonymize(argv: list[str]) -> int:
     if not _check_outputs([args.input], [args.output, args.report]):
         return 2
     try:
-        result = anonymize_bytes(args.input.read_bytes(),
-                                 keep_bank=args.keep_bank,
-                                 keep_amounts=args.keep_amounts)
-        args.output.write_bytes(result.data)
+        report = anonymize_path(args.input, args.output,
+                                keep_bank=args.keep_bank,
+                                keep_amounts=args.keep_amounts)
         if args.report is not None:
             args.report.write_text(
-                json.dumps(result.report, ensure_ascii=False, indent=2) + "\n",
+                json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8")
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         print(f"Erro de entrada: não foi possível anonimizar: {exc}",
               file=sys.stderr)
         return 2
     if not args.quiet:
-        before = result.report["validation_before"]  # type: ignore[index]
-        after = result.report["validation_after"]  # type: ignore[index]
+        before = report["validation_before"]  # type: ignore[index]
+        after = report["validation_after"]  # type: ignore[index]
         print(f"anonimizado: {args.output} "
-              f"({result.report['records']} registros; "
+              f"({report['records']} registros; "
               f"erros antes {before['errors']}, depois {after['errors']}; "
               f"alertas antes {before['warnings']}, depois {after['warnings']})")
         print("Confira o arquivo antes de enviar para suporte.")

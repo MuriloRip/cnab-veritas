@@ -1,7 +1,7 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "3.0",
   "tool": "cnab-veritas",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "old_file": "remessa-valida.cnab",
   "new_file": "retorno-com-erros.cnab",
   "identical": false,
@@ -14,7 +14,8 @@
     "old_valid": true,
     "new_valid": false,
     "new_issues": 5,
-    "resolved_issues": 0
+    "resolved_issues": 0,
+    "issues_truncated": false
   },
   "changes": [
     {

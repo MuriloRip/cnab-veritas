@@ -92,7 +92,7 @@ def flow_image(path: Path) -> None:
     width, height = 1180, 300
     image = Image.new("RGB", (width, height), (248, 250, 252))
     draw = ImageDraw.Draw(image)
-    draw.text((28, 24), "CNAB Veritas v3 — fluxo", font=font(SANS_BOLD, 26),
+    draw.text((28, 24), "CNAB Veritas — fluxo", font=font(SANS_BOLD, 26),
               fill=(28, 31, 38))
     boxes = [
         ("Arquivo(s)\nCNAB 240", (219, 234, 254)),
@@ -157,6 +157,17 @@ def main() -> None:
     terminal_image("terminal — explain, anonymize e resumo financeiro",
                    "cnab-veritas explain somatorio_lote_divergente",
                    v3_output, assets / "v3.png")
+    # v4: teto de problemas guardados com totais exatos, saída real.
+    capped = validate_path(ROOT / "examples" / "retorno-com-erros.cnab",
+                           max_issues=2)
+    v4_output = (
+        render_text(capped)
+        + "\nArquivo grande é lido em streaming: memória não cresce com o "
+          "número de registros.\n"
+    )
+    terminal_image("terminal — teto de problemas guardados",
+                   "cnab-veritas retorno.cnab --max-issues 2",
+                   v4_output, assets / "v4.png")
     print("assets gerados em", assets)
 
 

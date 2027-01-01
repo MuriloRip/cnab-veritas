@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import html
+from typing import TextIO
 import io
 import json
 
@@ -28,7 +29,8 @@ def render_text(results: ValidationResult | list[ValidationResult]) -> str:
         ]
         if summary.get("direction"):
             lines.append(f"tipo: {summary['direction']} · banco: {summary.get('bank_code') or '?'}")
-        for entry in summary.get("financial_summary", []):  # type: ignore[union-attr]
+        financial = summary.get("financial_summary", [])  # type: ignore[union-attr]
+        for entry in financial[:20]:
             if entry.get("status") == "skipped":
                 lines.append(
                     f"lote {entry.get('lote')}: resumo financeiro pulado "
@@ -43,6 +45,14 @@ def render_text(results: ValidationResult | list[ValidationResult]) -> str:
                     f"menor {entry.get('min_cents')} · maior {entry.get('max_cents')} · "
                     f"média {entry.get('average_cents')} centavos "
                     f"[{entry.get('status')}]")
+        if len(financial) > 20:
+            lines.append(
+                f"resumo financeiro: mais {len(financial) - 20} lote(s) "
+                "no relatório JSON/HTML")
+        if summary.get("lote_summaries_omitted"):
+            lines.append(
+                f"resumos de lote omitidos pelo teto: "
+                f"{summary['lote_summaries_omitted']}")
         rules = summary.get("rules") or {}
         if rules.get("disabled_codes") or rules.get("disabled_groups"):
             lines.append(
@@ -50,6 +60,11 @@ def render_text(results: ValidationResult | list[ValidationResult]) -> str:
                 + ", ".join(rules.get("disabled_groups", [])
                             + rules.get("disabled_codes", []))
                 + f" ({summary.get('disabled_issues', 0)} problema(s) suprimido(s))")
+        if result.issues_omitted:
+            lines.append(
+                f"problemas omitidos pelo teto de memória: "
+                f"{result.issues_omitted} (totais de erros/alertas acima "
+                "continuam exatos; use --max-issues para guardar mais)")
         if not result.issues and result.suppressed_issues:
             lines.append(f"Nenhum problema novo; {len(result.suppressed_issues)} "
                          "problema(s) conhecido(s) suprimido(s) pela baseline.")
@@ -70,7 +85,7 @@ def render_json(results: ValidationResult | list[ValidationResult]) -> str:
         payload: object = items[0].to_dict()
     else:
         payload = {
-            "schema_version": "3.0",
+            "schema_version": "4.0",
             "tool": "cnab-veritas",
             "version": VERSION,
             "valid": all(item.valid for item in items),
@@ -186,8 +201,9 @@ def render_html(results: ValidationResult | list[ValidationResult]) -> str:
             f"<td>{html.escape(str(entry.get('calculated_brl') or ''))}</td>"
             f"<td>{html.escape(str(entry.get('declared_brl') or ''))}</td>"
             f"<td>{entry.get('difference_cents', '')}</td></tr>"
-            for entry in summary.get("financial_summary", [])
+            for entry in summary.get("financial_summary", [])[:100]
         )
+        financial_total = len(summary.get("financial_summary", []))
         financial = ""
         if financial_rows:
             financial = f"""
@@ -197,11 +213,20 @@ def render_html(results: ValidationResult | list[ValidationResult]) -> str:
 <tbody>
 {financial_rows}
 </tbody>
-</table>"""
+</table>""" + (
+                f"<p>Resumo financeiro parcial: 100 de {financial_total} "
+                "lotes; o JSON traz todos os guardados.</p>"
+                if financial_total > 100 else "")
+        omitted = ""
+        if result.issues_omitted:
+            omitted = (f"<p>Problemas omitidos pelo teto de memória: "
+                       f"{result.issues_omitted}. Totais continuam exatos; "
+                       "use --max-issues para guardar mais.</p>")
         sections.append(f"""
 <h2>{html.escape(result.file_name)}</h2>
 <p class="status">{status} — {summary.get('records', 0)} registros, {summary.get('lotes', 0)} lotes, {summary.get('details', 0)} detalhes, {summary.get('errors', 0)} erros, {summary.get('warnings', 0)} alertas, {summary.get('suppressed', 0)} suprimidos pela baseline.</p>
 {financial}
+{omitted}
 <h3>Problemas</h3>
 <table>
 <thead><tr><th>Severidade</th><th>Linha</th><th>Coluna</th><th>Campo</th><th>Esperado</th><th>Encontrado</th><th>Mensagem</th><th>Código</th></tr></thead>
@@ -228,3 +253,33 @@ th {{ background: #f1f5f9; }}
 </body>
 </html>
 """
+
+
+def write_json(results: ValidationResult | list[ValidationResult],
+               handle: TextIO) -> None:
+    items = _as_list(results)
+    if len(items) == 1:
+        payload: object = items[0].to_dict()
+    else:
+        payload = {
+            "schema_version": "4.0",
+            "tool": "cnab-veritas",
+            "version": VERSION,
+            "valid": all(item.valid for item in items),
+            "files": [item.to_dict() for item in items],
+        }
+    json.dump(payload, handle, ensure_ascii=False, indent=2)
+    handle.write("\n")
+
+
+def write_csv(results: ValidationResult | list[ValidationResult],
+              handle: TextIO) -> None:
+    writer = csv.writer(handle)
+    writer.writerow(["file", "severity", "code", "line", "column", "field",
+                     "expected", "found", "message", "fingerprint"])
+    for result in _as_list(results):
+        for issue in result.issues:
+            writer.writerow([_csv_safe(v) for v in (
+                result.file_name, issue.severity, issue.code, issue.line,
+                issue.column, issue.field, issue.expected, issue.found,
+                issue.message, issue.fingerprint)])

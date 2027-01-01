@@ -18,7 +18,8 @@
       "sequencia_detalhe": 1,
       "somatorio_lote_divergente": 1,
       "tamanho_linha": 1
-    }
+    },
+    "issues_omitted": 0
   },
   "validation_after": {
     "valid": false,
@@ -30,7 +31,8 @@
       "sequencia_detalhe": 1,
       "somatorio_lote_divergente": 1,
       "tamanho_linha": 1
-    }
+    },
+    "issues_omitted": 0
   },
   "note": "Estrutura, comprimentos, classes de caractere, contagens e problemas estruturais são preservados. Confira o arquivo antes de enviar: campo específico de banco pode codificar dado de forma que esta transformação não reconhece."
 }

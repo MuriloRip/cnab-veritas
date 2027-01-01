@@ -103,7 +103,14 @@ def parse_config(data: object, source: str) -> RuleConfig:
     return config
 
 
+MAX_CONFIG_BYTES = 1_048_576
+
+
 def load_config(path: Path) -> RuleConfig:
+    if path.stat().st_size > MAX_CONFIG_BYTES:
+        raise ValueError(
+            f"configuração passa de {MAX_CONFIG_BYTES} bytes; "
+            "arquivo de regras deve ser pequeno")
     suffix = path.suffix.lower()
     if suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8"))

@@ -11,8 +11,8 @@ segurança.
 
 ![Fluxo: arquivo CNAB 240 passa pela validação, baseline, relatórios e termina em decisão pelo código de saída](docs/assets/fluxo.png)
 
-> **v3.0.0:** catálogo de códigos com `explain`, anonimização para suporte,
-> regras ligáveis/desligáveis por configuração e resumo financeiro por lote.
+> **v4.0.0:** validação em streaming para arquivo grande, teto de memória
+> explícito e fuzzing com arquivos mutados na suíte de testes.
 > Histórico completo em [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Uso
@@ -30,6 +30,7 @@ cnab-veritas explain somatorio_lote_divergente           # o que o código signi
 cnab-veritas explain --list                              # catálogo completo
 cnab-veritas anonymize retorno.cnab retorno-anonimizado.cnab
 cnab-veritas retorno.cnab --config regras.json           # regras ligáveis/desligáveis
+cnab-veritas retorno-grande.cnab --max-issues 1000       # teto de problemas guardados
 cnab-veritas retorno.cnab --disable avisos --enable nome_banco_vazio
 ```
 
@@ -57,6 +58,10 @@ Diff entre as duas versões de exemplo:
 Explain, anonimização e resumo financeiro do exemplo com erros:
 
 ![Terminal mostrando explain de somatorio_lote_divergente, anonimização preservando cinco erros e resumo financeiro do lote](docs/assets/v3.png)
+
+Arquivo grande com teto de problemas guardados (totais continuam exatos):
+
+![Terminal mostrando validação com --max-issues 3, problemas omitidos pelo teto e totais exatos](docs/assets/v4.png)
 
 As imagens são geradas a partir da saída real da ferramenta com
 `python3 scripts/generate_readme_assets.py` (requer Pillow só para gerar os
@@ -199,7 +204,7 @@ serviço desconhecido.
 
 ## Relatórios
 
-Texto no terminal, JSON (schema 3.0; em lote, objeto com `files`), HTML
+Texto no terminal, JSON (schema 4.0; em lote, objeto com `files`), HTML
 autocontido, CSV (com coluna `file` e neutralização de injeção de fórmula em
 planilha) e SARIF 2.1.0 para CI/code scanning. Cada problema traz severidade,
 código, linha, coluna, campo, esperado, encontrado, mensagem e fingerprint.
@@ -207,6 +212,39 @@ código, linha, coluna, campo, esperado, encontrado, mensagem e fingerprint.
 Relatórios de demonstração gerados dos exemplos ficam em `examples/`
 (`demo-report.json/html/csv/sarif`, `demo-diff.json`, `demo-anonymize.json` e
 `retorno-anonimizado.cnab`).
+
+## Arquivo grande e limites de memória
+
+A validação é de passagem única, em streaming: o arquivo é lido em blocos,
+registro a registro, e nenhum detalhe fica guardado — só agregados do lote
+aberto. Medido nesta máquina: arquivo válido de 1.000.042 registros
+(242 MB) validou em cerca de 14 s com pico de memória da ferramenta abaixo
+de 5 MB. Registro único gigante (linha sem quebra) é contado em blocos,
+sem carregar a linha.
+
+O que tem teto, explícito:
+
+- **Problemas guardados:** `--max-issues` (padrão 10.000 por arquivo;
+  `0` = sem limite). Acima do teto, os problemas são contados em
+  `issues_omitted` e os totais de erros/alertas e o código de saída
+  continuam exatos — só a lista detalhada é parcial, e o relatório avisa.
+  Baseline com resultado truncado é recusada (seria incompleta): aumente
+  `--max-issues` para usar baseline nesse arquivo.
+- **Resumos por lote:** resumo financeiro e somatórios dos primeiros
+  10.000 lotes; o resto é contado em `lote_summaries_omitted`. Contagens
+  gerais continuam exatas.
+- **Diff:** até 250.000 registros por arquivo. O pareamento guarda os dois
+  arquivos e pode custar tempo quadrático no pior caso; acima do teto sai
+  com código 2 e a orientação de validar cada versão e comparar os
+  relatórios.
+- **Anonimização:** também em streaming (duas passadas), com teto de
+  8.192 bytes por registro — registro CNAB tem 240; acima disso é erro
+  claro, não estouro de memória, e a saída parcial não substitui o destino.
+- **Configuração e baseline:** arquivos de regras até 1 MB e baseline até
+  64 MB; acima disso, erro de entrada.
+
+Em lote de vários arquivos, cada arquivo respeita os tetos acima, mas os
+resultados de todos ficam em memória para o relatório agregado.
 
 ## Limites
 

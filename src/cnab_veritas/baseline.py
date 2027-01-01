@@ -42,7 +42,14 @@ def render_baseline(results: list[ValidationResult]) -> str:
     return json.dumps(build_baseline(results), ensure_ascii=False, indent=2) + "\n"
 
 
+MAX_BASELINE_BYTES = 64 * 1_048_576
+
+
 def load_baseline(path: Path) -> list[dict[str, object]]:
+    if path.stat().st_size > MAX_BASELINE_BYTES:
+        raise ValueError(
+            f"baseline passa de {MAX_BASELINE_BYTES} bytes; regenere com "
+            "--write-baseline ou aumente --max-issues com cuidado")
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
         raise ValueError("baseline inválida: esperado objeto JSON com lista 'entries'")
@@ -77,8 +84,12 @@ def apply_baseline(
                 kept.append(issue)
         result.issues = kept
         result.suppressed_issues = suppressed
-        result.summary["errors"] = sum(1 for i in kept if i.severity == "error")
-        result.summary["warnings"] = sum(1 for i in kept if i.severity == "warning")
+        result.summary["errors"] = (
+            sum(1 for i in kept if i.severity == "error")
+            + result.issues_omitted_errors)
+        result.summary["warnings"] = (
+            sum(1 for i in kept if i.severity == "warning")
+            + result.issues_omitted - result.issues_omitted_errors)
         result.summary["suppressed"] = len(suppressed)
     stale = []
     remaining = dict(available)
