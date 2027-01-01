@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "tool": "cnab-veritas",
+  "version": "1.0.0",
+  "file": "retorno-com-erros.cnab",
+  "valid": false,
+  "summary": {
+    "bank_code": "001",
+    "direction": "retorno",
+    "records": 6,
+    "lotes": 1,
+    "details": 2,
+    "segments": [
+      "A"
+    ],
+    "errors": 5,
+    "warnings": 0,
+    "sum_checks": [
+      {
+        "lote": 1,
+        "kind": "pagamento_segmento_a",
+        "status": "error",
+        "calculated_cents": 175050,
+        "declared_cents": 999
+      }
+    ]
+  },
+  "issues": [
+    {
+      "severity": "error",
+      "code": "data_invalida",
+      "line": 1,
+      "column": 144,
+      "field": "data de geração do arquivo",
+      "expected": "data válida em DDMMAAAA",
+      "found": "'31022027'",
+      "message": "data de geração do arquivo não é uma data válida."
+    },
+    {
+      "severity": "error",
+      "code": "sequencia_detalhe",
+      "line": 4,
+      "column": 9,
+      "field": "número sequencial do registro no lote",
+      "expected": "00002",
+      "found": "'00001'",
+      "message": "Detalhes do lote devem ser numerados em sequência a partir de 00001."
+    },
+    {
+      "severity": "error",
+      "code": "contagem_lote_divergente",
+      "line": 5,
+      "column": 18,
+      "field": "quantidade de registros do lote",
+      "expected": "4",
+      "found": "'000099'",
+      "message": "Quantidade declarada difere de header + detalhes + trailer do lote."
+    },
+    {
+      "severity": "error",
+      "code": "somatorio_lote_divergente",
+      "line": 5,
+      "column": 24,
+      "field": "somatória dos valores (trailer de lote)",
+      "expected": "175050",
+      "found": "'000000000000000999'",
+      "message": "Somatória do trailer difere da soma dos valores do segmento A, em centavos."
+    },
+    {
+      "severity": "error",
+      "code": "tamanho_linha",
+      "line": 6,
+      "column": 201,
+      "field": "registro",
+      "expected": "240 caracteres",
+      "found": "'200 caracteres'",
+      "message": "Cada registro CNAB 240 deve ter exatamente 240 caracteres, sem contar a quebra de linha."
+    }
+  ]
+}
