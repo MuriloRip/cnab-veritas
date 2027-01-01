@@ -1,6 +1,6 @@
-severity,code,line,column,field,expected,found,message
-error,data_invalida,1,144,data de geração do arquivo,data válida em DDMMAAAA,'31022027',data de geração do arquivo não é uma data válida.
-error,sequencia_detalhe,4,9,número sequencial do registro no lote,00002,'00001',Detalhes do lote devem ser numerados em sequência a partir de 00001.
-error,contagem_lote_divergente,5,18,quantidade de registros do lote,4,'000099',Quantidade declarada difere de header + detalhes + trailer do lote.
-error,somatorio_lote_divergente,5,24,somatória dos valores (trailer de lote),175050,'000000000000000999',"Somatória do trailer difere da soma dos valores do segmento A, em centavos."
-error,tamanho_linha,6,201,registro,240 caracteres,'200 caracteres',"Cada registro CNAB 240 deve ter exatamente 240 caracteres, sem contar a quebra de linha."
+file,severity,code,line,column,field,expected,found,message,fingerprint
+retorno-com-erros.cnab,error,data_invalida,1,144,data de geração do arquivo,data válida em DDMMAAAA,'31022027',data de geração do arquivo não é uma data válida.,c3441ba61c3fbfad
+retorno-com-erros.cnab,error,sequencia_detalhe,4,9,número sequencial do registro no lote,00002,'00001',Detalhes do lote devem ser numerados em sequência a partir de 00001.,53538858c9e2c400
+retorno-com-erros.cnab,error,contagem_lote_divergente,5,18,quantidade de registros do lote,4,'000099',Quantidade declarada difere de header + detalhes + trailer do lote.,0aaf8d9dbb17a7a5
+retorno-com-erros.cnab,error,somatorio_lote_divergente,5,24,somatória dos valores (trailer de lote),175050,'000000000000000999',"Somatória do trailer difere da soma dos valores do segmento A, em centavos.",0e70af20bc3f540c
+retorno-com-erros.cnab,error,tamanho_linha,6,201,registro,240 caracteres,'200 caracteres',"Cada registro CNAB 240 deve ter exatamente 240 caracteres, sem contar a quebra de linha.",20066ee03e7b657a

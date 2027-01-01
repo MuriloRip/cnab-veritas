@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "cnab-veritas",
+          "version": "2.0.0",
+          "informationUri": "https://github.com/MuriloRip/cnab-veritas",
+          "rules": [
+            {
+              "id": "contagem_lote_divergente",
+              "name": "contagem_lote_divergente",
+              "shortDescription": {
+                "text": "contagem_lote_divergente"
+              }
+            },
+            {
+              "id": "data_invalida",
+              "name": "data_invalida",
+              "shortDescription": {
+                "text": "data_invalida"
+              }
+            },
+            {
+              "id": "sequencia_detalhe",
+              "name": "sequencia_detalhe",
+              "shortDescription": {
+                "text": "sequencia_detalhe"
+              }
+            },
+            {
+              "id": "somatorio_lote_divergente",
+              "name": "somatorio_lote_divergente",
+              "shortDescription": {
+                "text": "somatorio_lote_divergente"
+              }
+            },
+            {
+              "id": "tamanho_linha",
+              "name": "tamanho_linha",
+              "shortDescription": {
+                "text": "tamanho_linha"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "data_invalida",
+          "level": "error",
+          "message": {
+            "text": "data de geração do arquivo: data de geração do arquivo não é uma data válida. Esperado: data válida em DDMMAAAA. Encontrado: '31022027'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "retorno-com-erros.cnab"
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 144
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "cnabVeritasFingerprint/v1": "c3441ba61c3fbfad"
+          },
+          "properties": {
+            "field": "data de geração do arquivo",
+            "expected": "data válida em DDMMAAAA",
+            "found": "'31022027'"
+          }
+        },
+        {
+          "ruleId": "sequencia_detalhe",
+          "level": "error",
+          "message": {
+            "text": "número sequencial do registro no lote: Detalhes do lote devem ser numerados em sequência a partir de 00001. Esperado: 00002. Encontrado: '00001'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "retorno-com-erros.cnab"
+                },
+                "region": {
+                  "startLine": 4,
+                  "startColumn": 9
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "cnabVeritasFingerprint/v1": "53538858c9e2c400"
+          },
+          "properties": {
+            "field": "número sequencial do registro no lote",
+            "expected": "00002",
+            "found": "'00001'"
+          }
+        },
+        {
+          "ruleId": "contagem_lote_divergente",
+          "level": "error",
+          "message": {
+            "text": "quantidade de registros do lote: Quantidade declarada difere de header + detalhes + trailer do lote. Esperado: 4. Encontrado: '000099'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "retorno-com-erros.cnab"
+                },
+                "region": {
+                  "startLine": 5,
+                  "startColumn": 18
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "cnabVeritasFingerprint/v1": "0aaf8d9dbb17a7a5"
+          },
+          "properties": {
+            "field": "quantidade de registros do lote",
+            "expected": "4",
+            "found": "'000099'"
+          }
+        },
+        {
+          "ruleId": "somatorio_lote_divergente",
+          "level": "error",
+          "message": {
+            "text": "somatória dos valores (trailer de lote): Somatória do trailer difere da soma dos valores do segmento A, em centavos. Esperado: 175050. Encontrado: '000000000000000999'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "retorno-com-erros.cnab"
+                },
+                "region": {
+                  "startLine": 5,
+                  "startColumn": 24
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "cnabVeritasFingerprint/v1": "0e70af20bc3f540c"
+          },
+          "properties": {
+            "field": "somatória dos valores (trailer de lote)",
+            "expected": "175050",
+            "found": "'000000000000000999'"
+          }
+        },
+        {
+          "ruleId": "tamanho_linha",
+          "level": "error",
+          "message": {
+            "text": "registro: Cada registro CNAB 240 deve ter exatamente 240 caracteres, sem contar a quebra de linha. Esperado: 240 caracteres. Encontrado: '200 caracteres'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "retorno-com-erros.cnab"
+                },
+                "region": {
+                  "startLine": 6,
+                  "startColumn": 201
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "cnabVeritasFingerprint/v1": "20066ee03e7b657a"
+          },
+          "properties": {
+            "field": "registro",
+            "expected": "240 caracteres",
+            "found": "'200 caracteres'"
+          }
+        }
+      ]
+    }
+  ]
+}

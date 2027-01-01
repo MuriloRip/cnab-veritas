@@ -1,0 +1,167 @@
+{
+  "schema_version": "2.0",
+  "tool": "cnab-veritas",
+  "version": "2.0.0",
+  "old_file": "remessa-valida.cnab",
+  "new_file": "retorno-com-erros.cnab",
+  "identical": false,
+  "summary": {
+    "old_records": 6,
+    "new_records": 6,
+    "added": 0,
+    "removed": 0,
+    "changed": 4,
+    "old_valid": true,
+    "new_valid": false,
+    "new_issues": 5,
+    "resolved_issues": 0
+  },
+  "changes": [
+    {
+      "kind": "changed",
+      "old_line": 1,
+      "new_line": 1,
+      "record": {
+        "bank": "001",
+        "lote": "0000",
+        "type": "0",
+        "segment": ""
+      },
+      "ranges": [
+        {
+          "start_column": 143,
+          "end_column": 144,
+          "old": "10",
+          "new": "23"
+        },
+        {
+          "start_column": 147,
+          "end_column": 147,
+          "old": "1",
+          "new": "2"
+        }
+      ]
+    },
+    {
+      "kind": "changed",
+      "old_line": 4,
+      "new_line": 4,
+      "record": {
+        "bank": "001",
+        "lote": "0001",
+        "type": "3",
+        "segment": "A"
+      },
+      "ranges": [
+        {
+          "start_column": 13,
+          "end_column": 13,
+          "old": "2",
+          "new": "1"
+        }
+      ]
+    },
+    {
+      "kind": "changed",
+      "old_line": 5,
+      "new_line": 5,
+      "record": {
+        "bank": "001",
+        "lote": "0001",
+        "type": "5",
+        "segment": ""
+      },
+      "ranges": [
+        {
+          "start_column": 22,
+          "end_column": 23,
+          "old": "04",
+          "new": "99"
+        },
+        {
+          "start_column": 36,
+          "end_column": 41,
+          "old": "175050",
+          "new": "000999"
+        }
+      ]
+    },
+    {
+      "kind": "changed",
+      "old_line": 6,
+      "new_line": 6,
+      "record": {
+        "bank": "001",
+        "lote": "9999",
+        "type": "9",
+        "segment": ""
+      },
+      "ranges": [
+        {
+          "start_column": 201,
+          "end_column": 240,
+          "old": "                                        ",
+          "new": ""
+        }
+      ]
+    }
+  ],
+  "new_issues": [
+    {
+      "severity": "error",
+      "code": "data_invalida",
+      "line": 1,
+      "column": 144,
+      "field": "data de geração do arquivo",
+      "expected": "data válida em DDMMAAAA",
+      "found": "'31022027'",
+      "message": "data de geração do arquivo não é uma data válida.",
+      "fingerprint": "c3441ba61c3fbfad"
+    },
+    {
+      "severity": "error",
+      "code": "sequencia_detalhe",
+      "line": 4,
+      "column": 9,
+      "field": "número sequencial do registro no lote",
+      "expected": "00002",
+      "found": "'00001'",
+      "message": "Detalhes do lote devem ser numerados em sequência a partir de 00001.",
+      "fingerprint": "53538858c9e2c400"
+    },
+    {
+      "severity": "error",
+      "code": "contagem_lote_divergente",
+      "line": 5,
+      "column": 18,
+      "field": "quantidade de registros do lote",
+      "expected": "4",
+      "found": "'000099'",
+      "message": "Quantidade declarada difere de header + detalhes + trailer do lote.",
+      "fingerprint": "0aaf8d9dbb17a7a5"
+    },
+    {
+      "severity": "error",
+      "code": "somatorio_lote_divergente",
+      "line": 5,
+      "column": 24,
+      "field": "somatória dos valores (trailer de lote)",
+      "expected": "175050",
+      "found": "'000000000000000999'",
+      "message": "Somatória do trailer difere da soma dos valores do segmento A, em centavos.",
+      "fingerprint": "0e70af20bc3f540c"
+    },
+    {
+      "severity": "error",
+      "code": "tamanho_linha",
+      "line": 6,
+      "column": 201,
+      "field": "registro",
+      "expected": "240 caracteres",
+      "found": "'200 caracteres'",
+      "message": "Cada registro CNAB 240 deve ter exatamente 240 caracteres, sem contar a quebra de linha.",
+      "fingerprint": "20066ee03e7b657a"
+    }
+  ],
+  "resolved_issues": []
+}

@@ -1,5 +1,4 @@
 """Gera os exemplos sintéticos. Nenhum dado real é usado."""
-
 from pathlib import Path
 
 
@@ -31,7 +30,6 @@ def company(chars: list[str]) -> None:
 
 def valid_lines() -> list[str]:
     lines: list[str] = []
-
     chars = record()
     put(chars, 1, "001")
     put(chars, 4, "0000")
@@ -88,13 +86,9 @@ def valid_lines() -> list[str]:
 
 def invalid_lines() -> list[str]:
     lines = valid_lines()
-    # Data impossível no header de arquivo.
     lines[0] = lines[0][:142] + "2" + "31022027" + lines[0][151:]
-    # Sequencial do segundo detalhe repetido.
     lines[3] = lines[3][:8] + "00001" + lines[3][13:]
-    # Somatória e contagem do trailer de lote divergentes.
     lines[4] = lines[4][:17] + "000099" + f"{999:018d}" + lines[4][41:]
-    # Última linha curta.
     lines[5] = lines[5][:200]
     return lines
 
@@ -104,11 +98,9 @@ def main() -> None:
     examples = root / "examples"
     examples.mkdir(exist_ok=True)
     (examples / "remessa-valida.cnab").write_text(
-        "\r\n".join(valid_lines()) + "\r\n", encoding="ascii", newline=""
-    )
+        "\r\n".join(valid_lines()) + "\r\n", encoding="ascii", newline="")
     (examples / "retorno-com-erros.cnab").write_text(
-        "\n".join(invalid_lines()) + "\n", encoding="ascii", newline=""
-    )
+        "\n".join(invalid_lines()) + "\n", encoding="ascii", newline="")
 
 
 if __name__ == "__main__":
