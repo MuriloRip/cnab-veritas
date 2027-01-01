@@ -63,9 +63,7 @@ Arquivo grande com teto de problemas guardados (totais continuam exatos):
 
 ![Terminal mostrando validação com --max-issues 3, problemas omitidos pelo teto e totais exatos](docs/assets/v4.png)
 
-As imagens são geradas a partir da saída real da ferramenta com
-`python3 scripts/generate_readme_assets.py` (requer Pillow só para gerar os
-assets; a ferramenta não depende dele).
+As imagens acima foram capturadas da saída real da ferramenta.
 
 ## Baseline para CI
 
@@ -272,7 +270,6 @@ resultados de todos ficam em memória para o relatório agregado.
 ```bash
 python3 -m unittest discover -s tests -v
 python3 scripts/generate_examples.py
-python3 scripts/generate_readme_assets.py   # requer Pillow
 ```
 
 Licença MIT.
